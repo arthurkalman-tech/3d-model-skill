@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.4.0 - unreleased
+
+- Local generation (`references/generation.md`): concept images from text (FLUX.2 klein 4B through mflux) as the
+  design gate, the chosen image turned into a textured 3D model (TRELLIS.2 through mlx-spatial), the material
+  rebuilt from the generated albedo (`blender_hero_lookdev.py --remap 1`). The first asset the owner judged "at the
+  level" came from this chain, after scripted versions were judged "too simple".
+- `scripts/generation/`: `mlx_guard.py` (memory limit inside the process), `system_guard.sh` (watches the system's
+  available memory), `blender_import_glb.py`. MLX memory does not show in a process's RSS: two runs under an RSS
+  watchdog forced a 48 GB Mac to restart.
+- Licences documented per component; the 8-bit image-to-3D bundle is non-commercial (RMBG-2.0).
+- Also since 0.3.0: layered `plate` pieces and a uniform `finish` bevel in the hard-mass kit; scanned PBR sets and
+  coat imperfections in the hero-still script; `density_veins.py` (surface density, which did not fix "too simple").
+
 ## 0.3.0 - 2026-11-27
 
 - A design gate at step 2: three or four rough clay variants shown to the user before any detail. A mask

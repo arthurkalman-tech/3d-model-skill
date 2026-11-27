@@ -15,6 +15,8 @@ gate 8 on every clip.
 - [ ] Real time or pre-rendered, with the consequence said out loud.
 - [ ] Target device, resolution, frame rate; frame budget in milliseconds.
 - [ ] Download policy; licences to check; personal or commercial use.
+- [ ] Generation allowed or not (about 40 GB of models; one image-to-3D component is non-commercial). If allowed,
+      the design gate is made of concept images (`references/generation.md`).
 - [ ] Method chosen with its record said out loud. For an organic hero, an artist's base mesh is the
       default; drawing it from nothing by script has failed every time we tried.
 - [ ] Three design decisions that make it original (a proportion, a structure, a signature feature).
@@ -30,7 +32,8 @@ gate 8 on every clip.
 
 ## Gate 2 - Design and blockout (clay)
 
-- [ ] Three or four rough variants, each a different design decision, same framing, front and three-quarters.
+- [ ] Three or four rough variants, each a different design decision, same framing, front and three-quarters
+      (concept images when generation is allowed: four directions, two seeds each).
 - [ ] The user chose, mixed or rejected them; the choice is written in the brief.
 - [ ] Grey captures from the hero view and two others, same camera for every later pass.
 - [ ] The 200 px thumbnail reads as the subject, and as the right subject.

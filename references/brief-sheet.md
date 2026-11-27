@@ -62,6 +62,8 @@ the tier.
 
 **Means**
 - May anything be downloaded (models, base meshes, add-ons, HDRIs, motion capture)?
+- May models be generated locally (text to image, image to 3D; about 40 GB to download; one component is
+  non-commercial)? If yes, the design gate is made of concept images: see `generation.md`.
 - Is the use personal or commercial? Licences differ.
 - Which machine time is acceptable? Say so before any computation longer than about 30 minutes.
 

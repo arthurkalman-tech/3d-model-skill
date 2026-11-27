@@ -22,6 +22,7 @@ early.
 │   ├── brief-sheet.md            questions, tiers, brief template, consent and licences
 │   ├── references-and-critique.md  studying references, side-by-sides, richness bar, critique
 │   ├── blender-modeling.md       MCP or headless, blockout, fused mass, ornaments, scripted sculpting
+│   ├── generation.md             text to concept images to 3D, locally: chain, licences, memory guards
 │   ├── sculpt-brushes.md         finishing with Blender's real sculpt brushes, driven by script
 │   ├── material-and-light.md     lookdev order, layered materials, palette, sharpness, integration
 │   ├── baking-and-export.md      low-poly, UVs, maps, bake settings, glTF export and checks
@@ -38,7 +39,8 @@ early.
     ├── glb_inspect.py            what is inside a GLB
     ├── motion_check.py           jitter, calm frames, frozen spans in a clip
     ├── flash_check.py            flashes per second, whole picture and per tile
-    ├── blender_hero_lookdev.py   the hero still: material presets, key, strips, rim, bands, embers
+    ├── generation/               local text-to-image and image-to-3D: memory guards, GLB import
+    ├── blender_hero_lookdev.py   the hero still: material presets, key, strips, rim, bands, embers, --remap
     ├── blender_hard_mass_kit.py  carved hard forms and quick design variants
     ├── surface_lines.py          lines of a form read from its surface, as stroke paths
     ├── example_lower_face_plan.py  worked example: lines of a lower face to a stroke plan

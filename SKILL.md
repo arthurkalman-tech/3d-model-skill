@@ -1,6 +1,6 @@
 ---
 name: 3d-model-skill
-description: Build a 3D model to a precise brief with Blender (driven through an MCP server or headless Python scripts) and deliver it in three.js (glTF/GLB export, WebGPU and TSL, real-time rendering). Covers the whole path - brief sheet, references and side-by-sides, blockout and clay gate, sculpted forms, material and light, high-poly to low-poly baking, glTF checks, three.js integration, per-item frame cost, animation, critique rounds - with the failure modes of a real project and their fixes. Use this skill whenever the user asks to create, model, sculpt, texture, bake, export or improve a 3D object, character, creature, mask, prop or hero asset, wants a Blender model on the web as glTF, says a model or a 3D scene looks cheap, flat, plastic, too mechanical, lacks detail or lacks life, or needs a custom model in three.js to hold a frame budget, even when they name neither Blender nor three.js.
+description: Build a 3D model to a precise brief with Blender (driven through an MCP server or headless Python scripts), or generate it locally from concept images (text to image to 3D on Apple silicon), and deliver it in three.js (glTF/GLB export, WebGPU and TSL, real-time rendering). Covers the whole path - brief sheet, references and side-by-sides, blockout and clay gate, sculpted forms, material and light, high-poly to low-poly baking, glTF checks, three.js integration, per-item frame cost, animation, critique rounds - with the failure modes of a real project and their fixes. Use this skill whenever the user asks to create, model, sculpt, texture, bake, export or improve a 3D object, character, creature, mask, prop or hero asset, wants a Blender model on the web as glTF, says a model or a 3D scene looks cheap, flat, plastic, too mechanical, lacks detail or lacks life, or needs a custom model in three.js to hold a frame budget, even when they name neither Blender nor three.js.
 license: MIT
 compatibility: Blender 4.5 LTS or later (headless or through a Blender MCP server), Python 3.8+ and ffmpeg for the clip and GLB scripts, three.js r187 for the integration notes.
 ---
@@ -110,6 +110,15 @@ through forms, material and light with the same tools, was the first test asset 
 project's best asset had come the same way: days of rounds, with the owner choosing at each gate.
 Tools remove known failures; they do not choose a design.
 
+**When the user allows generation, make the variants as concept images and the base by image-to-3D.**
+That is the path that reached the level: four rich directions written as prompts, two seeds each,
+generated locally in about 15 seconds an image; the user picks one; an image-to-3D model turns it
+into a textured 3D model in about 3 minutes; the skill rebuilds its material and light. Scripted
+masks, however clean, were judged "too simple" again and again; the generated mask chosen this way
+was judged "at the level". The model reproduces the richness of the image it is given, so the level is
+decided at the concept. Memory guards are not optional (a run filled a 48 GB Mac and forced a
+restart). Install, licences, settings and guards: `references/generation.md`.
+
 Then build the chosen variant's primary masses at true proportions, as one coherent form, capture it
 in flat grey from fixed angles and look at the thumbnails:
 
@@ -155,7 +164,7 @@ H.264 and JPEG and the model takes the blame. See `references/material-and-light
 
 `scripts/blender_hero_lookdev.py` sets that up in one call (material presets by object name, a key,
 strips, a narrow rim, reflection bands, embers for a focal point, a dark background, Standard view,
-PNG), so that you tune a known recipe instead of rewriting a hero script; every test run without it
+PNG; `--remap 1` rebuilds a generated model's material from its own albedo), so that you tune a known recipe instead of rewriting a hero script; every test run without it
 wrote its own and dropped half of the recipe. When the look is wrong, render each light alone with
 `--only` before changing anything:
 
@@ -287,6 +296,9 @@ Python 3.8+ and ffmpeg, and were tested against synthetic clips with known answe
 | `scripts/flash_check.py` | Flashes per second on the whole picture and per tile, isolated black frames |
 | `scripts/surface_lines.py` | The lines of a form (crease, ridge, convex edge, fold) read on a depth map, fitted smooth and laid on the surface, as stroke paths |
 | `scripts/example_lower_face_plan.py` | Worked example: lines of a lower face to a stroke plan, in a sculptor's order; the pattern to adapt for another zone |
+| `scripts/generation/mlx_guard.py` | Runs an MLX tool (image or 3D generation) with a memory limit set inside the process |
+| `scripts/generation/system_guard.sh` | Kills a command when the memory available to the whole system falls under a threshold |
+| `scripts/generation/blender_import_glb.py` | Imports a generated GLB into a .blend for clay views and the hero still |
 | `scripts/blender_hero_lookdev.py` | The hero still with the light and material recipe: presets by object name (obsidian, bronze, chrome, porcelain...), key, strips, narrow rim, reflection bands, embers, `--only` to see one light alone |
 | `scripts/blender_hard_mass_kit.py` | Tools for carved hard forms (masks, idols) and for quick design variants: a base drawn as profiles, carved ridges that die into the skin, chiselled facets, voxel fuse, guarded exact booleans, engraved grooves and metal inlays |
 | `scripts/blender_sculpt_strokes.py` | Blender's real sculpt brushes driven from a JSON plan of strokes, in a launched window or a live MCP session; checks the active brush and the multires level |
@@ -301,6 +313,7 @@ brief without noticing.
 - `references/brief-sheet.md`: questions, tiers, brief template, consent and licences.
 - `references/references-and-critique.md`: studying references, side-by-sides, richness bar, critique rounds, presenting.
 - `references/blender-modeling.md`: driving Blender (MCP or headless), blockout, forms, ornaments, scripted sculpting.
+- `references/generation.md`: local generation, text to concept images to 3D: chain, install, licences, memory guards, prompts, material rebuild.
 - `references/sculpt-brushes.md`: finishing with real sculpt brushes by script: gesture to brush, landmarks, order, blind check, traps.
 - `references/material-and-light.md`: lookdev order, layered materials, palette, sharpness, integration.
 - `references/baking-and-export.md`: low-poly, UVs, maps, bake settings, glTF export and checks.
