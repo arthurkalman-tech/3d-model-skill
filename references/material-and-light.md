@@ -166,6 +166,26 @@ The verdict "poorly integrated" was about a red-lit mask pasted on a violet nebu
 - Elements that crossed in front of the face (smoke from the mouth) were removed: the face must
   stay readable.
 
+## Traps met while scripting the hero still
+
+From a second obsidian mask, lit with `scripts/blender_hero_lookdev.py`:
+
+- **A large frontal key turns black glossy grey.** Shown alone, a soft box 0.45 times the subject's height
+  painted the whole face grey-brown (measured 39/255 on the face against 10 for the background), and
+  obsidian read as grey plastic. The strips, the reflection bands and the rim, each alone, kept it black
+  with crisp lines. Keep the key long, thin, high and low in energy on near-black subjects.
+- **A square rim paints a flank.** A rim 1.2 times the height across turned a convex flank into one matte
+  beige area at three-quarters. A narrow rim draws a line instead.
+- **A uniform bright outline reads as plastic.** Two equal strips on both sides drew a white line all
+  around the silhouette. Make them unequal, or move one higher.
+- **A flat emissive almond reads as a sticker.** An ember at the bottom of an eye slit needs a small light
+  in front of it, so that the walls of the opening carry a gradient from the hot core to a dark rim.
+- **ShaderNodeMix has three sockets named 'A'** (float, vector, colour), and as many 'B' and 'Result'.
+  `inputs['A']` is the float one: a colour set through it is ignored without error, and the mix outputs
+  its default grey. Pick sockets by name and type.
+- **Pale bronze reads as a yellow stick.** A darker base (about 0.36, 0.22, 0.10) with a green-grey patina
+  in the hollows reads as bronze.
+
 ## Diagnosing a look that feels wrong
 
 - **Is it noise?** Render two 100 % crops clean (high samples, denoised). If the "draft" look

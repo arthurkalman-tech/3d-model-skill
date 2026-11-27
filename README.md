@@ -22,6 +22,7 @@ early.
 │   ├── brief-sheet.md            questions, tiers, brief template, consent and licences
 │   ├── references-and-critique.md  studying references, side-by-sides, richness bar, critique
 │   ├── blender-modeling.md       MCP or headless, blockout, fused mass, ornaments, scripted sculpting
+│   ├── sculpt-brushes.md         finishing with Blender's real sculpt brushes, driven by script
 │   ├── material-and-light.md     lookdev order, layered materials, palette, sharpness, integration
 │   ├── baking-and-export.md      low-poly, UVs, maps, bake settings, glTF export and checks
 │   ├── threejs-integration.md    loading, node materials, post-processing, r187 pitfalls
@@ -37,6 +38,11 @@ early.
     ├── glb_inspect.py            what is inside a GLB
     ├── motion_check.py           jitter, calm frames, frozen spans in a clip
     ├── flash_check.py            flashes per second, whole picture and per tile
+    ├── blender_hero_lookdev.py   the hero still: material presets, key, strips, rim, bands, embers
+    ├── blender_hard_mass_kit.py  carved hard forms and quick design variants
+    ├── surface_lines.py          lines of a form read from its surface, as stroke paths
+    ├── example_lower_face_plan.py  worked example: lines of a lower face to a stroke plan
+    ├── blender_sculpt_strokes.py real sculpt brushes from a JSON plan (needs a Blender window)
     └── review_sheets.py          side-by-sides, contact sheets, consecutive frames, ProRes 4444
 ```
 
@@ -99,10 +105,18 @@ Each script documents its options in its header. The Blender scripts never save 
   smooth pan, a pan with tremor, a hold, film grain; strobes at 2, 3 and 4 Hz, a strobe confined to
   one tile, a single black frame), with ffmpeg 9.
 - `review_sheets.py`: every sub-command run once on test material.
+- `blender_sculpt_strokes.py`, `surface_lines.py`, `example_lower_face_plan.py`: run end to end on a
+  CC0 base head (Blender Studio's Human Base Meshes), in a script-launched window and in a live MCP
+  session; the result was compared blind with the bare base.
+- `blender_hard_mass_kit.py` and `blender_hero_lookdev.py`: used to build and light a mask through a
+  design gate, three test variants and detail passes (Cycles on Metal GPU).
+- Test cases in `evals/` (the `claude plugin eval` format): three briefs, a creature head, a ritual
+  mask and a stylised bust, with their graders.
 - three.js code in `references/`: API names checked in the r187 sources, **not executed as
   written**.
-- Not tested: driving Blender through an MCP server (the notes on it come from the project, the
-  scripts were only run headless), Windows and Linux, Blender versions other than 4.5, a GPU bake,
+- Not tested: the design gate run by a fresh agent with a user in the loop (it was run once, by the
+  author, on one hard-surface mask; a fresh agent's results with the brushes shrank to a few points,
+  so expect the same caution here), the design gate on organic subjects, Windows and Linux, Blender versions other than 4.5, a GPU bake,
   glTF compression.
 
 `flash_check.py` is a screening tool. It is not a certification of photosensitive-epilepsy safety.

@@ -32,7 +32,7 @@ produce and judge before going on.
 |---|------|----------------------|-----------|------|
 | 0 | Brief | Filled brief sheet | The user confirmed subject, hero view, delivery mode, budget, download policy | `references/brief-sheet.md` |
 | 1 | References | Study notes and 100 % crops | You can say what makes them good in terms of form, material, light, motion | `references/references-and-critique.md` |
-| 2 | Blockout | Grey "clay" views and thumbnails next to the reference | It reads as the subject in flat grey at 200 px | `references/blender-modeling.md` |
+| 2 | Design and blockout | Three or four rough clay variants, then the chosen one in grey from three views | The user chose a direction; it reads as the subject in flat grey at 200 px | `references/blender-modeling.md` |
 | 3 | Forms | Clay views per zone, scene inventory | Three levels of form exist; before/after is visible without explanation | `references/blender-modeling.md` |
 | 4 | Material and light | One still at the hero framing, 100 % crops | It holds next to the reference at the same crop | `references/material-and-light.md` |
 | 5 | Bake and export | Maps, GLB, inspection report | Numbers fit the budget, no unexplained warning | `references/baking-and-export.md` |
@@ -63,7 +63,9 @@ Scale the loop to the request. A **prop** (a static object seen from a distance)
 6. **Every gate goes through the side-by-side, even when you are on a roll.** Four gates chained
    without it once piled up on a base that was wrong from the first.
 7. **After two tweaks with no visible effect, stop.** Show what works, say what does not, and
-   isolate the layer you are tuning before touching its parameters again.
+   isolate the layer you are tuning before touching its parameters again. This stops the tuning,
+   not the method: find the cause first (scale, level, a silent default). A run that dropped the
+   sculpt brushes after two failures had brushes smaller than one edge of its mesh.
 8. **Exports lie about live playback, and stills lie about motion.** Check the real thing: a
    visible browser at the real pixel ratio, the whole duration, consecutive frames.
 
@@ -79,6 +81,9 @@ template. Three questions avoid most rework:
   constraints follow. Say this before the work, not after.
 - **What may be downloaded?** Default to nothing. Show candidates (link, preview, author, licence
   of the model and of its textures, triangle count, rig) and wait for a choice.
+- **What makes it original?** Write three design decisions that neither a base mesh nor a known
+  design would have: a proportion, a structure, a signature feature. A base gives anatomy, not a
+  design; a bust left close to its base read as a generic doll.
 
 Write the richness bar into the brief (see step 9) so that "done" is defined before work starts.
 
@@ -89,16 +94,32 @@ and 100 % crops of the best frames to see what the quality is made of. Extract p
 dominant form, a light that sculpts, one accent colour, layered material) and write them down.
 Never copy a design, a pose or a choreography. Details in `references/references-and-critique.md`.
 
-## Step 2 - Blockout and the clay gate
+## Step 2 - The design gate, then the blockout
 
-Build the primary masses only, at true proportions, as one coherent form. Then capture it in flat
-grey from fixed angles and look at the thumbnails:
+**Design is the user's call, and it is the step that decides the level.** Before any detail, build
+three or four rough variants in grey clay, each a different design decision (a silhouette, a
+structure, a signature feature), at the same framing, front and three-quarters, and let the user
+choose, mix or reject them. Rough means the large masses and the read: about ten minutes each with
+`scripts/blender_hard_mass_kit.py` (a base drawn as profiles, carved ridges, chiselled facets, cuts),
+not finished work.
+
+The evidence, from the project: a second ritual mask designed by script alone, five rounds and about
+80 minutes of tuning, stayed "an egg with pieces stuck on it" and was never shown. Four rough
+variants built in the next half hour were shown instead; the owner picked one, and that one, pushed
+through forms, material and light with the same tools, was the first test asset he judged good. The
+project's best asset had come the same way: days of rounds, with the owner choosing at each gate.
+Tools remove known failures; they do not choose a design.
+
+Then build the chosen variant's primary masses at true proportions, as one coherent form, capture it
+in flat grey from fixed angles and look at the thumbnails:
 
 ```bash
 blender -b model.blend --python scripts/blender_clay_views.py -- --out clay/ --views front,three_quarter,side
 ```
 
-A model that does not read as its subject in grey at 200 px will not be saved by materials. In the
+A model that does not read as its subject in grey at 200 px will not be saved by materials. Judge
+it from three views from the first clay: a mask built as a height field read well from the front and
+had no skull from the side or three-quarters. In the
 project, a dragon assembled from spheres, cones and tubes passed our own review under a dark glossy
 material and looked like a spider in grey; more than a day of material and render passes had gone
 into it by then. No final-quality render before this gate passes.
@@ -114,6 +135,16 @@ which parts will move and cut them apart before welding or baking anything. See
 exact booleans, per-panel ornaments, scripted brushes) and those that did not (welded primitives,
 hand-written keyframes).
 
+**Organic subjects** (a face, a creature, a body): start from an artist's base, with consent and a
+licence check, make it yours with proportion changes (Elastic Grab, Snake Hook, Pose) and added
+structures, then finish with **Blender's real sculpt brushes driven by script** along lines read from
+the surface (`surface_lines.py`, then a plan like `example_lower_face_plan.py`, then
+`blender_sculpt_strokes.py`). It is the only scripted finishing that beat an artist's base in a blind test; forms
+drawn from nothing and numpy strokes lost. Expect a small gain: against the same base subdivided to the same density, fresh test
+runs won by a few points at best. Scripted finishing does not make a base professional or original;
+design and light do the heavy lifting. Method, brush per gesture and traps:
+`references/sculpt-brushes.md`; runner: `scripts/blender_sculpt_strokes.py`.
+
 ## Step 4 - Material and light before fine geometry
 
 Light, material and a strong 2D read win over geometry. Settle one hero still first: a key light
@@ -121,6 +152,17 @@ that sculpts, a rim that separates the subject from the background, something fo
 to reflect, one accent colour, and a clear leader for the eye. Make the material layered, never
 uniform. Deliver review images without chroma subsampling: thin saturated lines smear in ordinary
 H.264 and JPEG and the model takes the blame. See `references/material-and-light.md`.
+
+`scripts/blender_hero_lookdev.py` sets that up in one call (material presets by object name, a key,
+strips, a narrow rim, reflection bands, embers for a focal point, a dark background, Standard view,
+PNG), so that you tune a known recipe instead of rewriting a hero script; every test run without it
+wrote its own and dropped half of the recipe. When the look is wrong, render each light alone with
+`--only` before changing anything:
+
+```bash
+blender -b model.blend --python scripts/blender_hero_lookdev.py -- --out hero.png \
+    --materials "Mask=obsidian,Inlay*=bronze,Ember*=ember" --view front --size 1920x1080 --samples 128
+```
 
 ## Step 5 - Bake high to low, export glTF, verify the file
 
@@ -179,6 +221,14 @@ areas; layered material that holds at 100 %; light that sculpts with one accent;
 detail sized for the closest shot; life, if it moves; integration with its background. A version
 you know is under the bar is not a result. Show it only to ask a precise direction question.
 
+End with a **blind duel** when two versions of the same asset compete: the same framing, sides
+shuffled, given to a reviewer (a fresh subagent works) who is not told what changed. That is what a
+blind reviewer does well: it picked the better of two finishing passes and named the scripted tells.
+Do not use it to rank different designs. Checked against an owner's past verdicts, it kept the
+professional reference first and the rejected assets last, but it put a detailed glossy dragon above
+a mask the owner preferred, under a generic brief and under the owner's own written bar alike, and
+the bar made its ranking unstable. Taste between designs is the user's call.
+
 ## Presenting, and knowing when to stop
 
 - Show the real deliverable (the engine, live) next to the reference, and say plainly what is still
@@ -191,6 +241,8 @@ you know is under the bar is not a result. Show it only to ask a precise directi
   7, which is about parameter tweaks on a detail.
 - Keep iterations cheap: stills and 3 to 4 second clips at 540p before any full export, one active
   subject at a time, at most two tries per detail.
+- Do not hand over without a side-by-side against a reference at the same framing, a blind duel of
+  the last major change, and the list of what is still weak.
 
 ## Failure modes we hit, and what worked
 
@@ -209,6 +261,8 @@ The full list, with what happened and the fix, is in `references/lessons.md`. Th
 | "The object is too slow" | A full-screen effect behind it | Per-item cost, resolution cap |
 | "Fine in the export, broken live" | Pixel ratio, compile stalls, dynamic resolution | Check live at the real pixel ratio |
 | "Not what I asked" | View, context or delivery mode drifted | Brief sheet, ask before changing |
+| "A traced line", "a segmented contour" on a good base | Narrow scripted ridges and pinches, a crease on an edge | Real sculpt brushes along fitted lines; pinch an edge and flatten beside it |
+| "A generic doll" | A base mesh delivered nearly as is | The design gate with the user before finishing (worked on a mask; untested on a bust); written decisions alone did not fix it |
 | "It looks procedural" on an organic subject | Drawn from nothing by script, or sharpened with narrow strokes | An artist's base mesh; keep only strokes that win a blind before/after |
 
 What worked, in one line each: light and material before geometry; a single sculpted mass; a
@@ -219,8 +273,9 @@ phrase; exposure flares instead of white flashes; side-by-sides at every gate.
 ## Scripts
 
 All are standalone; prefix their path with this skill's folder when you run them from a project.
-Blender scripts were run headless on Blender 4.5; the others need Python 3.8+ and ffmpeg, and were
-tested against synthetic clips with known answers. None was exercised through an MCP session.
+Blender scripts were run headless on Blender 4.5, except `blender_sculpt_strokes.py`, which needs a
+window (a Blender launched by script, or a live MCP session; both were exercised); the others need
+Python 3.8+ and ffmpeg, and were tested against synthetic clips with known answers.
 
 | Script | Use |
 |--------|-----|
@@ -230,15 +285,23 @@ tested against synthetic clips with known answers. None was exercised through an
 | `scripts/glb_inspect.py` | What is inside a GLB: triangles, primitives, materials, textures, extensions, size |
 | `scripts/motion_check.py` | Jitter (back-and-forth ratio), share of calm frames, frozen spans |
 | `scripts/flash_check.py` | Flashes per second on the whole picture and per tile, isolated black frames |
+| `scripts/surface_lines.py` | The lines of a form (crease, ridge, convex edge, fold) read on a depth map, fitted smooth and laid on the surface, as stroke paths |
+| `scripts/example_lower_face_plan.py` | Worked example: lines of a lower face to a stroke plan, in a sculptor's order; the pattern to adapt for another zone |
+| `scripts/blender_hero_lookdev.py` | The hero still with the light and material recipe: presets by object name (obsidian, bronze, chrome, porcelain...), key, strips, narrow rim, reflection bands, embers, `--only` to see one light alone |
+| `scripts/blender_hard_mass_kit.py` | Tools for carved hard forms (masks, idols) and for quick design variants: a base drawn as profiles, carved ridges that die into the skin, chiselled facets, voxel fuse, guarded exact booleans, engraved grooves and metal inlays |
+| `scripts/blender_sculpt_strokes.py` | Blender's real sculpt brushes driven from a JSON plan of strokes, in a launched window or a live MCP session; checks the active brush and the multires level |
 | `scripts/review_sheets.py` | Side-by-sides, contact sheets, consecutive frames, ProRes 4444, all in 4:4:4 |
 
 ## Reference files
 
-Read the one for the step you are on; do not load them all.
+Read the one for the step you are on; do not load them all. Read each with the Read tool, one file
+at a time: a `cat` of several came back as a 2 KB preview, and two test runs worked from half a
+brief without noticing.
 
 - `references/brief-sheet.md`: questions, tiers, brief template, consent and licences.
 - `references/references-and-critique.md`: studying references, side-by-sides, richness bar, critique rounds, presenting.
 - `references/blender-modeling.md`: driving Blender (MCP or headless), blockout, forms, ornaments, scripted sculpting.
+- `references/sculpt-brushes.md`: finishing with real sculpt brushes by script: gesture to brush, landmarks, order, blind check, traps.
 - `references/material-and-light.md`: lookdev order, layered materials, palette, sharpness, integration.
 - `references/baking-and-export.md`: low-poly, UVs, maps, bake settings, glTF export and checks.
 - `references/threejs-integration.md`: loading, node materials, post-processing, r187 pitfalls.

@@ -1,0 +1,330 @@
+"""The hero still, with the light and material recipe that held in the project: one script instead of a new
+`hero.py` per job (every test run wrote its own, and dropped half of the recipe).
+
+    blender -b model.blend --python blender_hero_lookdev.py -- --out hero.png \
+        --materials "Mask=obsidian,Inlay*=bronze" [--view front|three_quarter] [--size 1920x1080] [--samples 128] \
+        [--frame 0.72] [--accent 1.0,0.55,0.25] [--inner 1.0,0.35,0.1,3.0] [--front -Y] [--exposure 0] \
+        [--key 12] [--fill 1.5] [--only key,strip-left,...]
+
+What it sets up, relative to the subject's bounding box (the subject faces `--front`, default -Y):
+- materials by object name pattern (fnmatch): `obsidian` (a coated dielectric, near-black, roughness and a warm soot
+  driven by cavity, a fine grain), `bronze` (metal with a green-grey patina in the hollows), `chrome`, `porcelain`
+  (glazed white, a little subsurface), `lacquer-red`, `clay`;
+- a key: a long soft source above and in front, that models the large planes;
+- two tall strip lights at the sides, slightly behind: thin highlights along blades and edges;
+- a rim in the accent colour, behind and above: it separates the silhouette from the dark background;
+- three long, narrow reflection bands, visible only in reflections: what makes a glossy surface read as glossy;
+- `--inner`: a light inside the subject, seen only through its openings (eyes, mouth); it needs a hollow subject.
+  For a solid one, put small objects at the bottom of the openings and give them the `ember` preset (a hot core in
+  the accent colour): the focal point;
+- a near-black gradient background; Standard view transform (AgX turned saturated reds to salmon); PNG RGB, 8 bits,
+  no chroma subsampling.
+Energies are scaled to the subject's size. Adjust with `--exposure` (stops) before touching the rig. On a
+near-black glossy subject, the key's diffuse light alone turned the face grey-brown at 45 W (measured: face 39/255
+against 10 for the background); the look comes from the strips, the bands and the rim, and the key stays low.
+`--only` keeps a few lights to see each contributor alone, which is how that was found.
+Checked on Blender 4.5 (Cycles, Metal GPU when available, else CPU).
+"""
+import fnmatch
+import math
+import sys
+
+import bpy
+from mathutils import Vector
+
+argv = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
+opts = {'out': 'hero.png', 'materials': '', 'view': 'front', 'size': '1920x1080', 'samples': '128', 'frame': '0.72',
+        'accent': '1.0,0.55,0.25', 'inner': '', 'front': '-Y', 'exposure': '0', 'lens': '85'}
+i = 0
+while i < len(argv):
+    opts[argv[i][2:]] = argv[i + 1]
+    i += 2
+sc = bpy.context.scene
+FRONT = {'-Y': Vector((0, -1, 0)), '+Y': Vector((0, 1, 0)), '-X': Vector((-1, 0, 0)), '+X': Vector((1, 0, 0))}[opts['front']]
+
+
+def vec(s):
+    return [float(x) for x in s.split(',')]
+
+
+# ——— the subject: every visible mesh
+meshes = [o for o in sc.objects if o.type == 'MESH' and not o.hide_render]
+lo = Vector((1e9, 1e9, 1e9))
+hi = -lo
+for o in meshes:
+    for c in o.bound_box:
+        p = o.matrix_world @ Vector(c)
+        lo = Vector(map(min, lo, p))
+        hi = Vector(map(max, hi, p))
+C = (lo + hi) / 2
+H = max(hi.z - lo.z, 1e-3)
+W = max(hi.x - lo.x, hi.y - lo.y)
+
+
+# ——— materials
+def principled(name):
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    return m, m.node_tree, m.node_tree.nodes['Principled BSDF']
+
+
+def cavity(nt, lo_, hi_):
+    """0 in hollows, 1 on ridges (Cycles Pointiness), for roughness and dirt."""
+    g = nt.nodes.new('ShaderNodeNewGeometry')
+    r = nt.nodes.new('ShaderNodeMapRange')
+    r.inputs['From Min'].default_value = lo_
+    r.inputs['From Max'].default_value = hi_
+    nt.links.new(g.outputs['Pointiness'], r.inputs['Value'])
+    return r.outputs['Result']
+
+
+def grain(nt, b, scale, strength):
+    n = nt.nodes.new('ShaderNodeTexNoise')
+    n.inputs['Scale'].default_value = scale
+    n.inputs['Detail'].default_value = 8.0
+    bump = nt.nodes.new('ShaderNodeBump')
+    bump.inputs['Strength'].default_value = strength
+    bump.inputs['Distance'].default_value = 0.0005 * H
+    nt.links.new(n.outputs['Fac'], bump.inputs['Height'])
+    nt.links.new(bump.outputs['Normal'], b.inputs['Normal'])
+
+
+def socket(sockets, name, kind):
+    """The socket called `name` of type `kind`. ShaderNodeMix has three 'A', three 'B' and three 'Result' sockets
+    (float, vector, colour); `inputs['A']` is the float one, so a colour set through it is silently ignored and the
+    mix outputs its default grey. That turned an obsidian base colour mid-grey here."""
+    return next(x for x in sockets if x.name == name and x.type == kind)
+
+
+def mix_rgb(nt, fac, a, b_):
+    mx = nt.nodes.new('ShaderNodeMix')
+    mx.data_type = 'RGBA'
+    socket(mx.inputs, 'A', 'RGBA').default_value = (*a, 1)
+    socket(mx.inputs, 'B', 'RGBA').default_value = (*b_, 1)
+    nt.links.new(fac, socket(mx.inputs, 'Factor', 'VALUE'))
+    return socket(mx.outputs, 'Result', 'RGBA')
+
+
+def mix_val(nt, fac, a, b_):
+    r = nt.nodes.new('ShaderNodeMapRange')
+    r.inputs['To Min'].default_value = a
+    r.inputs['To Max'].default_value = b_
+    nt.links.new(fac, r.inputs['Value'])
+    return r.outputs['Result']
+
+
+def mat_obsidian():
+    m, nt, b = principled('obsidian')
+    cav = cavity(nt, 0.44, 0.52)
+    nt.links.new(mix_rgb(nt, cav, (0.020, 0.010, 0.007), (0.006, 0.006, 0.007)), b.inputs['Base Color'])
+    # (the base layer stays sharp too: a base roughness near 0.2 under the coat blurred the key and the strips into
+    # a grey sheen over the whole face, and obsidian read as grey plastic)
+    nt.links.new(mix_val(nt, cav, 0.30, 0.06), b.inputs['Roughness'])
+    b.inputs['Metallic'].default_value = 0.0
+    b.inputs['IOR'].default_value = 1.5
+    b.inputs['Coat Weight'].default_value = 0.9
+    b.inputs['Coat Roughness'].default_value = 0.03
+    grain(nt, b, 900.0 / H, 0.06)
+    return m
+
+
+def mat_bronze():
+    m, nt, b = principled('bronze')
+    cav = cavity(nt, 0.46, 0.53)
+    # (darker than new bronze: a pale bronze read as "a yellow stick")
+    nt.links.new(mix_rgb(nt, cav, (0.08, 0.17, 0.13), (0.36, 0.22, 0.10)), b.inputs['Base Color'])
+    nt.links.new(mix_val(nt, cav, 0.65, 0.28), b.inputs['Roughness'])
+    nt.links.new(mix_val(nt, cav, 0.2, 1.0), b.inputs['Metallic'])
+    grain(nt, b, 600.0 / H, 0.12)
+    return m
+
+
+def mat_simple(name, color, rough, metal=0.0, coat=0.0, sss=0.0):
+    m, nt, b = principled(name)
+    b.inputs['Base Color'].default_value = (*color, 1)
+    b.inputs['Roughness'].default_value = rough
+    b.inputs['Metallic'].default_value = metal
+    b.inputs['Coat Weight'].default_value = coat
+    b.inputs['Coat Roughness'].default_value = 0.03
+    if sss:
+        b.inputs['Subsurface Weight'].default_value = sss
+        b.inputs['Subsurface Radius'].default_value = (0.01 * H, 0.008 * H, 0.006 * H)
+    return m
+
+
+def mat_ember():
+    """A hot core seen through an opening: near-white centre, accent fringe (luminance carries the drawing)."""
+    m = bpy.data.materials.new('ember')
+    m.use_nodes = True
+    nt = m.node_tree
+    em = nt.nodes.new('ShaderNodeEmission')
+    c = vec(opts['accent'])
+    em.inputs['Color'].default_value = (min(1, c[0] * 1.0), min(1, c[1] * 0.8 + 0.2), min(1, c[2] * 0.6 + 0.1), 1)
+    em.inputs['Strength'].default_value = 1.6
+    nt.links.new(em.outputs['Emission'], nt.nodes['Material Output'].inputs['Surface'])
+    return m
+
+
+PRESETS = {
+    'obsidian': mat_obsidian, 'bronze': mat_bronze,
+    'chrome': lambda: mat_simple('chrome', (0.95, 0.95, 0.96), 0.04, metal=1.0),
+    'porcelain': lambda: mat_simple('porcelain', (0.92, 0.90, 0.87), 0.18, coat=0.8, sss=0.15),
+    'lacquer-red': lambda: mat_simple('lacquer-red', (0.35, 0.02, 0.015), 0.2, coat=0.9),
+    'clay': lambda: mat_simple('clay', (0.5, 0.5, 0.5), 0.6),
+    'ember': lambda: mat_ember(),
+}
+made = {}
+for rule in filter(None, opts['materials'].split(',')):
+    pat, preset = rule.split('=')
+    if preset not in made:
+        made[preset] = PRESETS[preset]()
+    for o in meshes:
+        if fnmatch.fnmatch(o.name, pat):
+            o.data.materials.clear()
+            o.data.materials.append(made[preset])
+
+# ——— world: a near-black gradient
+w = bpy.data.worlds.new('hero-world')
+sc.world = w
+w.use_nodes = True
+nt = w.node_tree
+bg = nt.nodes['Background']
+grad = nt.nodes.new('ShaderNodeTexGradient')
+coord = nt.nodes.new('ShaderNodeTexCoord')
+sep = nt.nodes.new('ShaderNodeSeparateXYZ')
+ramp = nt.nodes.new('ShaderNodeMapRange')
+ramp.inputs['From Min'].default_value = -0.3
+ramp.inputs['From Max'].default_value = 0.8
+ramp.inputs['To Min'].default_value = 0.002
+ramp.inputs['To Max'].default_value = 0.012
+nt.links.new(coord.outputs['Generated'], sep.inputs['Vector'])
+nt.links.new(sep.outputs['Z'], ramp.inputs['Value'])
+nt.links.new(ramp.outputs['Result'], bg.inputs['Strength'])
+bg.inputs['Color'].default_value = (0.55, 0.6, 0.7, 1)
+
+
+# ——— the rig, in a frame where -Y is the subject's front
+right = (-FRONT).cross(Vector((0, 0, 1))).normalized()     # (the viewer's right, as in blender_clay_views.py)
+back = -FRONT
+
+
+def place(name, kind, offset, size=(1.0, 1.0), energy=10.0, color=(1, 1, 1), glossy=True):
+    L = bpy.data.lights.new(name, kind)
+    L.energy = energy * (H / 0.4) ** 2 * 2 ** float(opts['exposure'])
+    L.color = color
+    if kind == 'AREA':
+        L.shape = 'RECTANGLE'
+        L.size, L.size_y = size[0] * H, size[1] * H
+    o = bpy.data.objects.new(name, L)
+    sc.collection.objects.link(o)
+    o.location = C + right * offset[0] * H + back * offset[1] * H + Vector((0, 0, 1)) * offset[2] * H
+    o.rotation_euler = (C - o.location).to_track_quat('-Z', 'Y').to_euler()
+    o.visible_glossy = glossy
+    return o
+
+
+# (the key is high, so its reflection sits on the upward planes only; on a near-black glossy surface a frontal soft
+# box reflected over the whole face and turned obsidian into grey plastic. The fill lights the hollows, never seen in
+# reflection.)
+# (a narrow key: shown alone, a key 0.45 H deep painted the whole face of a black glossy mask grey; the strips, the
+# bands and the rim, each alone, kept it black with crisp lines. A long thin key reflects as a line on upward planes)
+place('key', 'AREA', (0.3, -0.9, 2.2), (2.2, 0.10), float(opts.get('key', 12.0)), (1.0, 0.97, 0.93))
+place('strip-left', 'AREA', (-1.5, 0.15, 0.2), (0.12, 2.6), 45.0, (0.85, 0.9, 1.0))
+place('strip-right', 'AREA', (1.5, 0.45, 0.4), (0.08, 1.6), 18.0, (0.85, 0.9, 1.0))
+# (a narrow rim: a 1.2 H square rim painted a convex flank as one matte beige area at three-quarters)
+place('rim', 'AREA', (0.9, 1.3, 1.0), (0.15, 1.6), 110.0, tuple(vec(opts['accent'])))
+place('fill', 'AREA', (-0.8, -1.4, -0.6), (1.5, 1.5), float(opts.get('fill', 1.5)), (0.8, 0.85, 1.0), glossy=False)
+
+
+def band(name, offset, size, strength):
+    bpy.ops.mesh.primitive_plane_add(size=1.0)
+    p = bpy.context.object
+    p.name = name
+    p.scale = (size[0] * H, size[1] * H, 1)
+    p.location = C + right * offset[0] * H + back * offset[1] * H + Vector((0, 0, 1)) * offset[2] * H
+    p.rotation_euler = (C - p.location).to_track_quat('Z', 'Y').to_euler()
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    em = m.node_tree.nodes.new('ShaderNodeEmission')
+    em.inputs['Strength'].default_value = strength * 2 ** float(opts['exposure'])
+    m.node_tree.links.new(em.outputs['Emission'], m.node_tree.nodes['Material Output'].inputs['Surface'])
+    p.data.materials.append(m)
+    p.visible_camera = False
+    p.visible_diffuse = False
+    p.visible_shadow = False
+
+
+band('band-top', (0.0, -1.3, 1.1), (2.4, 0.05), 6.0)
+band('band-left', (-1.2, -1.0, 0.3), (0.05, 2.4), 4.0)
+band('band-right', (1.3, -0.8, 0.0), (0.04, 2.0), 3.0)
+if opts['inner']:
+    r, g, b_, e = vec(opts['inner'])
+    L = bpy.data.lights.new('inner', 'POINT')
+    L.energy = e * (H / 0.4) ** 2
+    L.color = (r, g, b_)
+    L.shadow_soft_size = 0.05 * H
+    o = bpy.data.objects.new('inner', L)
+    sc.collection.objects.link(o)
+    o.location = C + back * 0.15 * W
+
+# ——— each ember gets a small warm light just in front of it: it lights the walls of its opening (a gradient from the
+# hot core to a dark rim; a flat emissive almond alone read as a sticker)
+for o in meshes:
+    if o.data.materials and o.data.materials[0] is made.get('ember'):
+        cc = sum((o.matrix_world @ Vector(c) for c in o.bound_box), Vector()) / 8
+        L = bpy.data.lights.new(f'ember-light-{o.name}', 'POINT')
+        L.energy = 0.6 * (H / 0.4) ** 2
+        L.color = tuple(vec(opts['accent']))
+        L.shadow_soft_size = 0.004 * H
+        lo_ = bpy.data.objects.new(L.name, L)
+        sc.collection.objects.link(lo_)
+        lo_.location = cc + FRONT * 0.012 * H
+
+# ——— `--only key,band-top`: keep only these lights and bands (to see one contributor alone when a look is wrong)
+if opts.get('only'):
+    keep = set(opts['only'].split(','))
+    for o in list(sc.objects):
+        if (o.type == 'LIGHT' or o.name.startswith('band-')) and o.name not in keep:
+            bpy.data.objects.remove(o, do_unlink=True)
+
+# ——— camera
+cam = bpy.data.objects.new('hero-cam', bpy.data.cameras.new('hero-cam'))
+sc.collection.objects.link(cam)
+sc.camera = cam
+cam.data.lens = float(opts['lens'])
+cam.data.sensor_fit = 'VERTICAL'
+cam.data.sensor_height = 24.0
+az = {'front': 0.0, 'three_quarter': 35.0}[opts['view']]
+el = {'front': 2.0, 'three_quarter': 8.0}[opts['view']]
+d = (FRONT * math.cos(math.radians(az)) + right * math.sin(math.radians(az))) * math.cos(math.radians(el)) \
+    + Vector((0, 0, math.sin(math.radians(el))))
+dist = H / float(opts['frame']) / 2 / math.tan(math.atan(12.0 / cam.data.lens))
+cam.location = C + d.normalized() * dist
+cam.rotation_euler = (C - cam.location).to_track_quat('-Z', 'Y').to_euler()
+cam.data.clip_start = dist * 0.01
+cam.data.clip_end = dist * 10
+
+# ——— render
+wd, ht = (int(v) for v in opts['size'].split('x'))
+sc.render.engine = 'CYCLES'
+prefs = bpy.context.preferences.addons['cycles'].preferences
+try:
+    prefs.compute_device_type = 'METAL'
+    prefs.get_devices()
+    for dv in prefs.devices:
+        dv.use = True
+    sc.cycles.device = 'GPU'
+except Exception:
+    sc.cycles.device = 'CPU'
+sc.cycles.samples = int(opts['samples'])
+sc.cycles.use_denoising = True
+sc.render.resolution_x, sc.render.resolution_y, sc.render.resolution_percentage = wd, ht, 100
+sc.render.film_transparent = False
+sc.view_settings.view_transform = 'Standard'
+sc.view_settings.look = 'None'
+sc.render.image_settings.file_format = 'PNG'
+sc.render.image_settings.color_mode = 'RGB'
+sc.render.image_settings.color_depth = '8'
+sc.render.filepath = opts['out']
+bpy.ops.render.render(write_still=True)
+print('HERO', opts['out'], flush=True)

@@ -127,6 +127,28 @@ not followed the work, given only the image and the question "what is this, and 
 Your own reading is anchored on what you meant to build. A fresh reviewer is a check, not a
 verdict: the direction stays the user's.
 
+### The blind duel
+
+When two versions of the same asset compete (two finishing passes, two methods on one zone), let a
+reviewer who does not know which is which decide:
+
+- Same framing and render for both; shuffle the sides; show front and three-quarters.
+- Ask which is more convincing as finished professional work, what differs and where, whether the
+  difference shows without being pointed at, and "what betrays an automatic process?". That last
+  question found every scripted tell we had: mirror symmetry, constant-thickness ribbons, drawn
+  lines, notches, a segmented contour.
+- Use a fresh reviewer for each duel. One who has already seen the panels compares with memory.
+- A professional anchor helps when it is rendered the same way (a licensed sculpt in the same
+  matcap). A frame from a finished video is recognised by its texture and smoke.
+
+What it is not for: ranking different designs. Checked against an owner's past verdicts on five
+assets over three shuffles, a blind reviewer kept the professional reference first and the rejected
+assets last every time, but it placed a detailed glossy dragon above a mask the owner preferred. Given
+the owner's own written bar (graphic read, focal point, restraint, light, material, no automatic
+tells), it did no better, and its ranking became unstable from one shuffle to the next. It rewards
+density of detail; the owner rewarded a strong read and restraint. A blind verdict is evidence for a
+duel, never the user's verdict on a design.
+
 When a diagnosis is yours alone, treat it as a hypothesis. A "hierarchy" pass, verified against our
 own eye and a reference, left the user seeing almost no difference apart from the light: the
 changes were real in the code and invisible in the picture.

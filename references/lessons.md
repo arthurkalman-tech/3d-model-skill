@@ -68,6 +68,9 @@ the best outcome was judged good, with more to push.
 | **[self]** In the relief drawn from profiles, every profile that ended with a slope (a power below 1, a window cut short) made a panel edge, and the upper lip read as a box. | End every profile tangent to the surface (smoothstep falloffs). Fade a relief to zero before the edge of its box. |
 | **[self]** Landmarks read automatically from a depth map of the base (mouth line, lip borders, corners) zigzagged, and the strokes laid along them did too. | Fit detected curves with a smooth function before brushing along them. |
 | **[self]** A contact pass (lips pressed together, lost volume pushed forward) made no visible difference on a closed mouth. Its first try added a ridge, because a hard band mask cut the falloff. | Test contact where it shows (flesh against a hard part, folds). Never cut a falloff with a hard mask. |
+| **[user]** Blender's real sculpt brushes, driven by script along the same detected lines, finished the artist base and won a blind duel against it (the owner picked it too, in both views; the sides were shuffled, but that answer was offered first: not a strict blind test) from the front and from three-quarters, after three plans. The first plan cut a trench with Crease Sharp around the vermilion edge; the second notched the mouth line and engraved a line under the lip. | Real brushes for finishing. Pinch an edge and flatten beside it; crease only where no line exists; hollows wide and soft. See `sculpt-brushes.md`. |
+| **[self]** A scripted run inflated a whole face: the brush library was still loading, `asset_activate` silently kept Draw active, and every stroke was drawn with Draw. | Check the active brush after activating; wait and retry. |
+| **[self]** Strokes smeared a nostril area: the multiresolution modifier was subdivided while in Sculpt mode and the strokes landed on a coarse level. | Subdivide in Object mode; set `sculpt_levels` to `total_levels`. |
 
 ## Material and light
 
@@ -131,7 +134,12 @@ the best outcome was judged good, with more to push.
 | **[self]** A helper agent asked to add ornaments also changed the mask. | Scope each delegated pass to named objects and files; refuse the rest. |
 | **[self]** A shared file was edited while a render that depended on it was running (no damage that time). | Never modify what a running render or capture depends on. |
 | **[user]** A heart was brought into the engine "to see it move" although the side-by-side already placed it below the bar. Seen live, it was judged very bad. | Motion does not save weak forms. Enter the engine step only after the material step held its side-by-side. |
+| **[user]** Four rough clay variants of a ritual mask (a leaf split into two blades, a stepped shield, a raptor, a split face), built in about half an hour, were shown before any detail. The owner picked the leaf; pushed through forms, material and light with the kit and the hero-still script, it was judged good ("push the detail"). | A design gate with the user, early and rough, is the step that decides the level. |
+| **[self]** Knapped obsidian edges (conchoidal scars) tried twice as carved spheres: small, they read as noise along the edge; large, as round craters. Fine cheek engravings read as cracks. Both were removed; the engraved veins with bronze filaments on the forehead stayed. | A conchoidal scar is flat, elongated and leaves a ridge between neighbours: a scoop does not make one. Keep rest areas free of engraving. |
+| **[self]** A second ritual mask, built with the generalised method of the project's best mask (designed loft, carved ridges, chiselled planes, exact booleans) in five rounds and about 80 minutes, stayed an egg or leaf with pieces on it: blades that read as plates, terraced eye sockets that read as goggles, chiselled planes that made ledges. The original took days, with the owner choosing a silhouette and judging each gate. | Script tools do not design. Put the design to the user early, on rough clay variants, and push the chosen one in rounds. |
 | **[user]** The owner chose "drawn by script" over a sculpted base without being told that organic subjects by script had already failed twice. | When you offer a method, give its record on this kind of subject. |
+| **[self]** Three test runs with this skill (a creature head, a mask, a bust), each given 45 minutes, stopped after 5 to 10 minutes, without a side-by-side or a blind check; the bust stayed close to its base and read as a generic doll. In the next version the runs took longer and wrote three design decisions, and the bust was still called a generic doll. | Neither more time nor written decisions fixed it. The design gate with the user is what worked, on a mask; it is untested on a bust. |
+| **[user]** A blind reviewer, checked against the owner's past verdicts over three shuffles, kept the extremes right every time but ranked a glossy, detailed dragon above a mask the owner confirmed he preferred. Given the owner's written bar, it did no better and became unstable. | Use blind reviewers for duels between versions of one asset; leave the ranking of designs to the user. |
 
 ## What worked
 
@@ -156,6 +164,9 @@ the best outcome was judged good, with more to push.
 - **[self]** A blind critique: shuffled grey panels including the references, given to a separate
   reviewer without the hypothesis, asked to rank them and to name what reads cheap. It overturned
   our own reading once (our styling had made a base worse).
+- **[user]** Real sculpt brushes driven by script, along lines read from the surface: the first
+  scripted finishing to beat an artist's base, blind for the reviewer, and picked by the owner
+  (whose choice was not strictly blind).
 - **[self]** A ladder of stills changing one variable per rung to find what blurred the image.
 - **[user]** Exposure bursts instead of full-frame white flashes, asked for as a softening.
 - **[self]** One shot per musical phrase on the mask (verdict pending when this was written).

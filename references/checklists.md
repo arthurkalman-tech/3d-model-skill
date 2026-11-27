@@ -17,6 +17,7 @@ gate 8 on every clip.
 - [ ] Download policy; licences to check; personal or commercial use.
 - [ ] Method chosen with its record said out loud. For an organic hero, an artist's base mesh is the
       default; drawing it from nothing by script has failed every time we tried.
+- [ ] Three design decisions that make it original (a proportion, a structure, a signature feature).
 - [ ] Richness bar written.
 
 ## Gate 1 - References
@@ -27,8 +28,10 @@ gate 8 on every clip.
 - [ ] Principles written in your own words; nothing to copy (design, pose, choreography).
 - [ ] Intention stated in one or two sentences; two or three directions proposed if open.
 
-## Gate 2 - Blockout (clay)
+## Gate 2 - Design and blockout (clay)
 
+- [ ] Three or four rough variants, each a different design decision, same framing, front and three-quarters.
+- [ ] The user chose, mixed or rejected them; the choice is written in the brief.
 - [ ] Grey captures from the hero view and two others, same camera for every later pass.
 - [ ] The 200 px thumbnail reads as the subject, and as the right subject.
 - [ ] For an organic subject, more than a silhouette: three levels of form visible next to the reference.
@@ -44,6 +47,9 @@ gate 8 on every clip.
 - [ ] Density varies; rest areas exist; repeated parts vary in size.
 - [ ] Ornament designed per zone, merged into the form, sized in pixels at the hero framing.
 - [ ] Each zone gated by a before/after at the same crop, visible without explanation.
+- [ ] Organic subject: an artist's base, the three design decisions applied, a finishing pass with real
+      brushes (`sculpt-brushes.md`) that won a blind duel against the pass before it.
+- [ ] No mirror-perfect symmetry left, unless the design asks for it.
 - [ ] `blender_inventory.py` run; every warning fixed or explained.
 - [ ] Each stage rebuilt by script from the previous stage's file; no source overwritten.
 
@@ -108,8 +114,8 @@ gate 8 on every clip.
 
 - [ ] Three rounds done: side-by-side, list of gaps, fixes, new capture.
 - [ ] A fresh reviewer asked "what is this, and what looks cheap?" when possible.
-- [ ] Blind round when methods or versions compete: shuffled panels with the reference, ranked by a
-      reviewer who does not know the hypothesis.
+- [ ] Blind duel when two versions of the same asset compete: same framing, sides shuffled, a fresh
+      reviewer not told what changed. Designs are ranked by the user, not by the reviewer.
 - [ ] Richness bar checked axis by axis.
 - [ ] Shown: the real deliverable, next to the reference, with what is still weak.
 - [ ] Report separates decisions, observations, measurements, proposals, assumptions.

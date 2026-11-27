@@ -233,9 +233,10 @@ code-render-look loop is slower than a hand. What we know:
   Meshes head (CC0), alone, ranked just below two professional references. Six rounds of drawing
   the same zone from nothing ranked last and were taken for an automatic process. Check the
   licence of each asset in its metadata as well as in the bundle's readme.
-- **Strokes on a good base can make it worse.** Narrow ridges and pinches (0.2 to 0.5 mm) read as
-  traced lines, not as changes of plane. Keep a stroke only if it wins a blind before/after at
-  100 %. Wider changes of plane are the safer tool.
+- **Strokes on a good base can make it worse.** Narrow numpy ridges and pinches (0.2 to 0.5 mm) read
+  as traced lines, not as changes of plane. **Blender's real sculpt brushes, driven by script along
+  the same lines, won where they lost**: see `sculpt-brushes.md` and `scripts/blender_sculpt_strokes.py`.
+  Keep a pass only if it wins a blind before/after at 100 %.
 - **If you draw by profiles, end every profile tangent.** A relief built from sections (lip
   profiles, a Cupid's bow, a chin) is far better than assembled volumes, but any profile that
   ends with a slope makes a panel edge. Use smoothstep falloffs, and fade the relief before the
@@ -265,8 +266,9 @@ code-render-look loop is slower than a hand. What we know:
   ```
 
   Three views in two matcaps, a contact sheet and a rebuilt mesh took about 10 s per round.
-- Reported by others and not re-tested here: `bpy.ops.sculpt.brush_stroke` is unreliable without a
-  window; automatic skinning weights fail on meshes made of several loose parts or with degenerate
+- `bpy.ops.sculpt.brush_stroke` needs a window: it works in a Blender launched without `-b` (the
+  script quits when done) and in a live MCP session, not in background mode. Reported by others and
+  not re-tested here: automatic skinning weights fail on meshes made of several loose parts or with degenerate
   faces (transfer weights from a clean mesh instead). `scripts/blender_inventory.py` reports both
   conditions.
 - Blender 4.5 has signed-distance grid nodes in Geometry Nodes (`Mesh to SDF Grid`,
