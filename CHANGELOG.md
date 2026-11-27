@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.4.0 - unreleased
+## 0.4.0 - 2026-11-27
 
 - Local generation (`references/generation.md`): concept images from text (FLUX.2 klein 4B through mflux) as the
   design gate, the chosen image turned into a textured 3D model (TRELLIS.2 through mlx-spatial), the material
