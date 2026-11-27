@@ -97,7 +97,9 @@ Default: download nothing. When a download would help, present it and wait.
   licence file with its licence and its use.
 - "No download" is a legitimate answer that changes the method: everything is then built by
   script, which is slower for organic forms. Say what that choice costs, without announcing a
-  ceiling you have not tested (see `references-and-critique.md`).
+  ceiling you have not tested (see `references-and-critique.md`). What we did test: on a lower
+  face, drawing from nothing stayed recognisably procedural in a blind critique, while an artist's
+  CC0 base mesh ranked just below professional references.
 - A parametric human generator distributed as a Blender extension under a public-domain dedication
   rescued a body that welded primitives could not produce. It was an exception to a "no download"
   rule, granted after the base, its source, licence and size were shown.

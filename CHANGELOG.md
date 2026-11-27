@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.2.0 - 2026-11-27
+
+Lessons from a failed organic hero and from a blind test on a witness zone (a lower face).
+
+- Organic subjects: start from an artist's base mesh. Drawing from nothing by script, by fused
+  volumes or by profiles, ranked last in a blind critique; scripted strokes on a good base made it
+  slightly worse.
+- Profiles must end tangent; detected landmarks must be fitted before brushing; contact passes
+  showed nothing on a closed mouth.
+- Gate 6 now has an entry condition (gate 4 held its side-by-side). Gate 0 asks for the method's
+  record. Gate 2 asks for three levels of form on organic subjects. Gate 9 adds a blind round.
+- A fast headless Workbench matcap loop (about 0.5 s per view).
+
 ## 0.1.0 - 2026-11-27
 
 First version.

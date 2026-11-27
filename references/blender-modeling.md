@@ -227,7 +227,23 @@ This is the hard case. Organic sculpture is thousands of strokes judged by eye, 
 code-render-look loop is slower than a hand. What we know:
 
 - **Welded primitives fail.** A stocky body made of welded masses was judged awful after four
-  chained gates. It is the same failure as the dragon.
+  chained gates. It is the same failure as the dragon. A heart of metaballs and swept vessels then
+  failed live in the engine, although it passed the clay gate.
+- **Start from an artist's base.** In a blind test on a lower face, Blender Studio's Human Base
+  Meshes head (CC0), alone, ranked just below two professional references. Six rounds of drawing
+  the same zone from nothing ranked last and were taken for an automatic process. Check the
+  licence of each asset in its metadata as well as in the bundle's readme.
+- **Strokes on a good base can make it worse.** Narrow ridges and pinches (0.2 to 0.5 mm) read as
+  traced lines, not as changes of plane. Keep a stroke only if it wins a blind before/after at
+  100 %. Wider changes of plane are the safer tool.
+- **If you draw by profiles, end every profile tangent.** A relief built from sections (lip
+  profiles, a Cupid's bow, a chin) is far better than assembled volumes, but any profile that
+  ends with a slope makes a panel edge. Use smoothstep falloffs, and fade the relief before the
+  edge of its box.
+- **Landmarks from the base.** Ray-cast a depth map from the front (0.25 mm steps), find the
+  creases and the most convex edges, then fit the curves with a smooth polynomial before brushing
+  along them. Raw detections zigzag. Start each ray in front of the surface, within its length:
+  a miss falls back to the nearest vertex, and every stroke lands on the nose tip.
 - **An anatomical base saves the day.** A parametric human base mesh (real anatomy, a rig and
   weights included) turned the same body into something judged simple, but a start. If downloads are
   refused, say plainly that anatomy by script is the risk.
@@ -237,7 +253,18 @@ code-render-look loop is slower than a hand. What we know:
   produced zigzag cracks.
 - **Push a witness zone in short rounds.** A hand went through 17 rounds of under a minute each,
   every round captured at 100 % next to the reference crop, and reached in an hour a level the
-  first draft gave no hint of.
+  first draft gave no hint of. A lower face drawn from nothing did not repeat it: it became
+  readable, not professional.
+- **Make the loop fast.** Workbench renders headless in about 0.5 s per view:
+
+  ```python
+  scene.render.engine = 'BLENDER_WORKBENCH'
+  shading = scene.display.shading
+  shading.light = 'MATCAP'
+  shading.studio_light = 'clay_studio.exr'    # grey clay; then 'ceramic_dark.exr' for a glossy read
+  ```
+
+  Three views in two matcaps, a contact sheet and a rebuilt mesh took about 10 s per round.
 - Reported by others and not re-tested here: `bpy.ops.sculpt.brush_stroke` is unreliable without a
   window; automatic skinning weights fail on meshes made of several loose parts or with degenerate
   faces (transfer weights from a clean mesh instead). `scripts/blender_inventory.py` reports both

@@ -15,6 +15,8 @@ gate 8 on every clip.
 - [ ] Real time or pre-rendered, with the consequence said out loud.
 - [ ] Target device, resolution, frame rate; frame budget in milliseconds.
 - [ ] Download policy; licences to check; personal or commercial use.
+- [ ] Method chosen with its record said out loud. For an organic hero, an artist's base mesh is the
+      default; drawing it from nothing by script has failed every time we tried.
 - [ ] Richness bar written.
 
 ## Gate 1 - References
@@ -29,6 +31,7 @@ gate 8 on every clip.
 
 - [ ] Grey captures from the hero view and two others, same camera for every later pass.
 - [ ] The 200 px thumbnail reads as the subject, and as the right subject.
+- [ ] For an organic subject, more than a silhouette: three levels of form visible next to the reference.
 - [ ] Proportions measured against the references.
 - [ ] No welded primitives standing in for forms; limbs are not tubes.
 - [ ] Side-by-side with the reference built and read.
@@ -70,6 +73,8 @@ gate 8 on every clip.
 
 ## Gate 6 - Engine
 
+- [ ] Entry condition: gate 4 held its side-by-side. Never bring an asset below the bar into the
+      engine to see it move.
 - [ ] Engine still matches the Blender still at the same framing; gaps listed and closed one by one.
 - [ ] Data textures: no colour space, `flipY` false; ID maps nearest.
 - [ ] Hero materials rebuilt by name; constants shared with the export.
@@ -103,6 +108,8 @@ gate 8 on every clip.
 
 - [ ] Three rounds done: side-by-side, list of gaps, fixes, new capture.
 - [ ] A fresh reviewer asked "what is this, and what looks cheap?" when possible.
+- [ ] Blind round when methods or versions compete: shuffled panels with the reference, ranked by a
+      reviewer who does not know the hypothesis.
 - [ ] Richness bar checked axis by axis.
 - [ ] Shown: the real deliverable, next to the reference, with what is still weak.
 - [ ] Report separates decisions, observations, measurements, proposals, assumptions.

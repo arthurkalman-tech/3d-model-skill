@@ -1,7 +1,8 @@
 # Failure modes we hit, and what worked
 
 Three weeks on a real-time music-visual project in the browser: a mercury character, a dragon, an
-obsidian mask, a body for that mask, several environments. Blender 4.5 for modelling and baking,
+obsidian mask, a body for that mask, a stylised heart, several environments, and a blind test on a
+witness zone (a lower face) run afterwards to compare methods. Blender 4.5 for modelling and baking,
 three.js r187 (WebGPU, TSL) for rendering.
 
 Each entry says how well it is established:
@@ -61,6 +62,12 @@ the best outcome was judged good, with more to push.
 | **[user]** We announced, before trying, that a script would not reach the reference's organic detail. The owner asked why not. A hand then reached an unexpected level in one hour of short rounds. | Prove or disprove a ceiling on a witness zone, next to the reference. |
 | **[self]** A jaw fused into the head had to be cut out again for animation. | Decide moving parts before fusing and baking. |
 | **[self]** Brushes that snapped a guide curve vertex by vertex left zigzag cracks. | Smooth guide curves on the surface before carving. |
+| **[user]** A stylised heart drawn by script (metaballs, swept vessels, grooves carved with booleans) passed the clay gate: in grey at 200 px it read as a heart. Seen live, it was judged very bad: one level of form, regular pipes. It was the third organic subject drawn by script to fail, after the dragon and the body. | Reading as the subject is not richness. For an organic hero, the clay gate also checks three levels of form next to the reference. |
+| **[self]** Blind test on a lower face, 13 short rounds in all. Drawn from nothing, first as fused SDF volumes (balls and sausages), then as a relief drawn from profiles like a designer's sections, the result ranked last of six panels: "automatic, about 85 % sure". An artist's base mesh (CC0), alone and untouched, ranked just below the two professional references. | For an organic subject, start from an artist's base, with consent and a licence check. Drawing from nothing stays recognisably procedural. |
+| **[self]** Scripted strokes on that base (ridges and pinches of 0.2 to 0.5 mm along the detected lip borders) were spotted at once by the blind critic as drawn lines: a segmented contour, a hard highlight along the mouth line, a flat upper lip with a traced edge. A duel at equal scale preferred the bare base. | On a good base, keep only strokes that win a blind before/after. A sculptor's edge is a change of plane over several millimetres, not a narrow ridge. |
+| **[self]** In the relief drawn from profiles, every profile that ended with a slope (a power below 1, a window cut short) made a panel edge, and the upper lip read as a box. | End every profile tangent to the surface (smoothstep falloffs). Fade a relief to zero before the edge of its box. |
+| **[self]** Landmarks read automatically from a depth map of the base (mouth line, lip borders, corners) zigzagged, and the strokes laid along them did too. | Fit detected curves with a smooth function before brushing along them. |
+| **[self]** A contact pass (lips pressed together, lost volume pushed forward) made no visible difference on a closed mouth. Its first try added a ridge, because a hard band mask cut the falloff. | Test contact where it shows (flesh against a hard part, folds). Never cut a falloff with a hard mask. |
 
 ## Material and light
 
@@ -123,6 +130,8 @@ the best outcome was judged good, with more to push.
 | **[user]** The pace was judged too slow, more than once. | Stills, then 3-4 s clips at 540p; two tries per detail; one gate, one proof. |
 | **[self]** A helper agent asked to add ornaments also changed the mask. | Scope each delegated pass to named objects and files; refuse the rest. |
 | **[self]** A shared file was edited while a render that depended on it was running (no damage that time). | Never modify what a running render or capture depends on. |
+| **[user]** A heart was brought into the engine "to see it move" although the side-by-side already placed it below the bar. Seen live, it was judged very bad. | Motion does not save weak forms. Enter the engine step only after the material step held its side-by-side. |
+| **[user]** The owner chose "drawn by script" over a sculpted base without being told that organic subjects by script had already failed twice. | When you offer a method, give its record on this kind of subject. |
 
 ## What worked
 
@@ -140,6 +149,13 @@ the best outcome was judged good, with more to push.
 - **[self]** Rebuilding materials in the engine by exported name, with shared constants in a JSON.
 - **[self]** Measuring cost per item before touching the model.
 - **[self]** Short rounds on a witness zone next to the reference (17 rounds, one hour, one hand).
+  A second witness zone (a lower face) did not repeat it from nothing: short rounds made it
+  readable, not professional.
+- **[self]** A fast Workbench matcap loop, headless: 0.5 s per view, about 10 s per round including
+  the mesh, grey clay plus a dark glossy matcap that shows curvature in the reflection.
+- **[self]** A blind critique: shuffled grey panels including the references, given to a separate
+  reviewer without the hypothesis, asked to rank them and to name what reads cheap. It overturned
+  our own reading once (our styling had made a base worse).
 - **[self]** A ladder of stills changing one variable per rung to find what blurred the image.
 - **[user]** Exposure bursts instead of full-frame white flashes, asked for as a softening.
 - **[self]** One shot per musical phrase on the mask (verdict pending when this was written).

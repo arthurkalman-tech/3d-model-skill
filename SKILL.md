@@ -143,6 +143,9 @@ it live in a visible browser at the screen's real pixel ratio. Version-specific 
 targets and pixel ratio, MRT outputs, shader compile stalls) are in
 `references/threejs-integration.md`.
 
+Enter this step only after step 4 held its side-by-side. Motion does not save weak forms: a heart
+brought into the engine "to see it move" was judged very bad live.
+
 ## Step 7 - Measure the cost per item
 
 Set the budget from the target (16.7 ms at 60 frames per second), then measure each item by
@@ -206,6 +209,7 @@ The full list, with what happened and the fix, is in `references/lessons.md`. Th
 | "The object is too slow" | A full-screen effect behind it | Per-item cost, resolution cap |
 | "Fine in the export, broken live" | Pixel ratio, compile stalls, dynamic resolution | Check live at the real pixel ratio |
 | "Not what I asked" | View, context or delivery mode drifted | Brief sheet, ask before changing |
+| "It looks procedural" on an organic subject | Drawn from nothing by script, or sharpened with narrow strokes | An artist's base mesh; keep only strokes that win a blind before/after |
 
 What worked, in one line each: light and material before geometry; a single sculpted mass; a
 layered material driven by baked curvature and thickness; high-to-low baking with the dense look
