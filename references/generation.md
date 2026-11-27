@@ -12,6 +12,7 @@ generation, and before any download.
 - The chain
 - Consent, licences, downloads
 - Install (macOS, Apple silicon)
+- Other machines, and no generation at all
 - Memory: the two guards, and the settings that held
 - Writing the concept prompts
 - From image to 3D
@@ -82,6 +83,23 @@ trellis/.venv/bin/mlx-spatial-trellis2 --root trellis/weights/trellis2-mlx-8bit 
 The released mlx-spatial 0.0.3 did not read the 8-bit bundle; its main branch did. Downloads can stop silently
 when a session ends: rerun the same `hf download`, it resumes, and check there is no `*.incomplete` file left.
 
+## Other machines, and no generation at all
+
+The skill does not depend on generation: without it, step 2 uses rough clay variants and the scripted tools, which
+remove the known failures but stayed "simple" for the project's owner. What changes by machine (only the Apple
+silicon path was run in the project):
+
+- **Linux or Windows with an NVIDIA GPU**: the official TRELLIS.2 (github.com/microsoft/TRELLIS.2, MIT) needs an
+  NVIDIA GPU with at least 24 GB of memory and installs with its own `setup.sh` (CUDA). FLUX.2 klein 4B runs
+  through Hugging Face diffusers or ComfyUI. GPU memory is separate from system memory there: running out raises
+  an error instead of freezing the machine, but keep one generation at a time.
+- **Apple silicon with 16 to 32 GB**: stay at the 512 pipeline, a 1024 texture and 4-bit image generation (`-q 4`),
+  lower `mlx_guard.py`'s limit to about half the memory, and close other heavy applications.
+- **No suitable GPU**: no local generation. Use concept art from the user, or the scripted path. A hosted service
+  is a cost and sends the brief outside: only with the user's explicit agreement.
+- **Hunyuan3D** was not used: its licence does not apply in the EU, the UK or South Korea. Check each model's
+  licence for the user's country and use, model by model.
+
 ## Memory: the two guards, and the settings that held
 
 This is not optional. On a 48 GB Mac, an image-to-3D run on a busy image (a subject in front of a detailed mandala)
@@ -150,14 +168,21 @@ blender -b model.blend --python scripts/blender_hero_lookdev.py -- --out hero.pn
 - An emissive core in the concept (a glowing slit) did not survive: the generated texture was not bright or orange
   enough for the remap to detect it. Add the core as an object afterwards.
 - Leaf edges came out slightly irregular, and metal inlays a uniform gold.
-- Not yet tested: the generated mesh in the real-time engine, its cost, animation, organic subjects (faces,
-  creatures), Windows and Linux.
+- Fur comes out as chunky sculpted plates rather than hair, and saturated details (moss) can come out neon in the
+  generated texture.
+- An image-to-3D run can fail at the very end, in the UV unwrap of the export ("chart_ids must be non-negative"):
+  run it again with another `--seed`.
+- Not yet tested: the generated mesh in the real-time engine, its cost, animation, Windows and Linux.
 
 ## Lessons
 
 - **[user]** After scripted masks judged "too simple" (layered plates, clean surfaces, scanned textures included),
   a mask generated from a chosen concept image was judged "at the level".
 - **[self]** Image-to-3D reproduces the richness of its input: a sober render in, a sober model out.
+- **[self]** The same chain, run on the other test briefs, gave an android bust with correct anatomy, chrome seams
+  and hair strands, and a stag-wolf creature head with muzzle, ears, antlers and bone charms, each in a few
+  minutes: far beyond the scripted versions of the same briefs. Organic subjects, where scripting had failed every
+  time, work through this path.
 - **[self]** A watchdog on process memory did not see MLX memory; two runs forced a 48 GB Mac to restart. Limit
   memory inside the process and watch the system's available memory.
 - **[self]** A busy background is part of the object for background removal: render or generate the subject alone
