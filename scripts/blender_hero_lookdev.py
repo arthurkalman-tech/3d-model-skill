@@ -282,6 +282,89 @@ PRESETS = {
     'obsidian-satin': lambda: mat_simple('obsidian-satin', (0.004, 0.004, 0.005), 0.20, coat=0.4),   # (rougher than 0.2 it turned grey under the strips)
     'ember': lambda: mat_ember(),
 }
+def remap_generated(obj, metal_folder=None, accent_emission=True):
+    """Rebuilds the material of a generated model (TRELLIS and the like) from its own base-colour texture: the
+    generated albedo is the map of WHERE each material is, not a good material. Saturated warm pixels become metal
+    (bronze or gold, from a scanned set if given), the rest a coated near-black obsidian, and bright orange pixels an
+    emissive core. Generated albedos come out washed (an obsidian read as silver plastic)."""
+    old = obj.active_material
+    img = None
+    if old and old.use_nodes:
+        img = next((n.image for n in old.node_tree.nodes if n.type == 'TEX_IMAGE' and n.image
+                    and any(l.to_socket.name == 'Base Color' for l in n.outputs['Color'].links)), None)
+    if img is None:
+        return False
+    m = bpy.data.materials.new('generated-remap')
+    m.use_nodes = True
+    nt = m.node_tree
+    out = nt.nodes['Material Output']
+    nt.nodes.remove(nt.nodes['Principled BSDF'])
+    uv = nt.nodes.new('ShaderNodeTexImage')
+    uv.image = img
+    hsv = nt.nodes.new('ShaderNodeSeparateColor')
+    hsv.mode = 'HSV'
+    nt.links.new(uv.outputs['Color'], hsv.inputs['Color'])
+
+    def ramp(src, a, b):
+        r = nt.nodes.new('ShaderNodeMapRange')
+        r.inputs['From Min'].default_value = a
+        r.inputs['From Max'].default_value = b
+        r.interpolation_type = 'SMOOTHSTEP'
+        nt.links.new(src, r.inputs['Value'])
+        return r.outputs['Result']
+
+    def mul(x, y):
+        n = nt.nodes.new('ShaderNodeMath')
+        n.operation = 'MULTIPLY'
+        nt.links.new(x, n.inputs[0])
+        nt.links.new(y, n.inputs[1])
+        return n.outputs['Value']
+    hue = hsv.outputs['Red']
+    warm = mul(ramp(hue, 0.02, 0.06), ramp(hue, 0.20, 0.14))        # (hue between orange and yellow)
+    metal_mask = mul(mul(warm, ramp(hsv.outputs['Green'], 0.18, 0.35)), ramp(hsv.outputs['Blue'], 0.18, 0.30))
+    obs = nt.nodes.new('ShaderNodeBsdfPrincipled')
+    obs.inputs['Base Color'].default_value = (0.006, 0.006, 0.007, 1)
+    obs.inputs['Roughness'].default_value = 0.12
+    obs.inputs['Coat Weight'].default_value = 0.9
+    obs.inputs['Coat Roughness'].default_value = 0.03
+    if metal_folder:
+        met_m = mat_pbr('remap-metal', metal_folder)
+        met = met_m.node_tree.nodes['Principled BSDF']
+        # (copy the scanned set's nodes into this tree is fiddly; use its colours as constants instead)
+    met = nt.nodes.new('ShaderNodeBsdfPrincipled')
+    gold = nt.nodes.new('ShaderNodeMix')
+    gold.data_type = 'RGBA'
+    socket(gold.inputs, 'Factor', 'VALUE').default_value = 0.55
+    nt.links.new(uv.outputs['Color'], socket(gold.inputs, 'A', 'RGBA'))
+    socket(gold.inputs, 'B', 'RGBA').default_value = (0.42, 0.26, 0.10, 1)
+    nt.links.new(socket(gold.outputs, 'Result', 'RGBA'), met.inputs['Base Color'])
+    met.inputs['Metallic'].default_value = 1.0
+    met.inputs['Roughness'].default_value = 0.30
+    mix = nt.nodes.new('ShaderNodeMixShader')
+    nt.links.new(metal_mask, mix.inputs['Fac'])
+    nt.links.new(obs.outputs['BSDF'], mix.inputs[1])
+    nt.links.new(met.outputs['BSDF'], mix.inputs[2])
+    final = mix.outputs['Shader']
+    if accent_emission:
+        core = mul(mul(ramp(hsv.outputs['Blue'], 0.70, 0.90), ramp(hsv.outputs['Green'], 0.45, 0.65)), warm)
+        em = nt.nodes.new('ShaderNodeEmission')
+        em.inputs['Color'].default_value = (1.0, 0.45, 0.10, 1)
+        em.inputs['Strength'].default_value = 6.0
+        add = nt.nodes.new('ShaderNodeMixShader')
+        nt.links.new(core, add.inputs['Fac'])
+        nt.links.new(final, add.inputs[1])
+        nt.links.new(em.outputs['Emission'], add.inputs[2])
+        final = add.outputs['Shader']
+    nt.links.new(final, out.inputs['Surface'])
+    obj.data.materials.clear()
+    obj.data.materials.append(m)
+    return True
+
+
+if opts.get('remap'):                                  # (--remap 1: rebuild generated materials, see above)
+    for o in meshes:
+        remap_generated(o)
+
 made = {}
 IMPERF = [f for f in opts.get('imperfections', '').split(',') if f]
 for rule in filter(None, opts['materials'].split(',')):
