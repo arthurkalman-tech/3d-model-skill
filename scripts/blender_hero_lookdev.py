@@ -4,7 +4,9 @@
     blender -b model.blend --python blender_hero_lookdev.py -- --out hero.png \
         --materials "Mask=obsidian,Inlay*=bronze" [--view front|three_quarter] [--size 1920x1080] [--samples 128] \
         [--frame 0.72] [--accent 1.0,0.55,0.25] [--inner 1.0,0.35,0.1,3.0] [--front -Y] [--exposure 0] \
-        [--key 12] [--fill 1.5] [--only key,strip-left,...]
+        [--key 12] [--fill 1.5] [--only key,strip-left,...] \
+        [--imperfections /path/Smudges,/path/Fingerprints]     (scanned breakup on glossy coats)
+  A material can also be a scanned PBR set, box-mapped without UVs: --materials "Inlay*=pbr:/path/to/Metal048B".
 
 What it sets up, relative to the subject's bounding box (the subject faces `--front`, default -Y):
 - materials by object name pattern (fnmatch): `obsidian` (a coated dielectric, near-black, roughness and a warm soot
@@ -165,19 +167,132 @@ def mat_ember():
     return m
 
 
+def _box_image(nt, path, scale, colour):
+    """An image projected from three axes (box mapping in object space): no UVs needed, little visible seam."""
+    import os
+    tc = nt.nodes.new('ShaderNodeTexCoord')
+    mp = nt.nodes.new('ShaderNodeMapping')
+    mp.inputs['Scale'].default_value = (scale, scale, scale)
+    nt.links.new(tc.outputs['Object'], mp.inputs['Vector'])
+    im = nt.nodes.new('ShaderNodeTexImage')
+    im.image = bpy.data.images.load(os.path.abspath(path), check_existing=True)
+    im.image.colorspace_settings.name = 'sRGB' if colour else 'Non-Color'
+    im.projection = 'BOX'
+    im.projection_blend = 0.25
+    nt.links.new(mp.outputs['Vector'], im.inputs['Vector'])
+    return im
+
+
+def _maps(folder):
+    import glob
+    import os
+    out = {}
+    for key in ('Color', 'Roughness', 'Metalness', 'NormalGL', 'Opacity'):
+        hit = glob.glob(os.path.join(folder, f'*_{key}.*'))
+        if hit:
+            out[key] = hit[0]
+    return out
+
+
+def mat_pbr(name, folder, scale=None, tint=None, rough_mul=1.0):
+    """A scanned PBR set (ambientCG or Poly Haven layout: *_Color, *_Roughness, *_Metalness, *_NormalGL), box-mapped.
+    `scale`: repeats per metre (default: the subject's height covers about two tiles)."""
+    sc_ = scale or 2.0 / H
+    mp = _maps(folder)
+    m, nt, b = principled(name)
+    if 'Color' in mp:
+        col = _box_image(nt, mp['Color'], sc_, True).outputs['Color']
+        if tint:
+            mx = nt.nodes.new('ShaderNodeMix')
+            mx.data_type = 'RGBA'
+            mx.blend_type = 'MULTIPLY'
+            socket(mx.inputs, 'Factor', 'VALUE').default_value = 1.0
+            nt.links.new(col, socket(mx.inputs, 'A', 'RGBA'))
+            socket(mx.inputs, 'B', 'RGBA').default_value = (*tint, 1)
+            col = socket(mx.outputs, 'Result', 'RGBA')
+        nt.links.new(col, b.inputs['Base Color'])
+    if 'Roughness' in mp:
+        r = _box_image(nt, mp['Roughness'], sc_, False)
+        mm = nt.nodes.new('ShaderNodeMath')
+        mm.operation = 'MULTIPLY'
+        mm.inputs[1].default_value = rough_mul
+        nt.links.new(r.outputs['Color'], mm.inputs[0])
+        nt.links.new(mm.outputs['Value'], b.inputs['Roughness'])
+    if 'Metalness' in mp:
+        nt.links.new(_box_image(nt, mp['Metalness'], sc_, False).outputs['Color'], b.inputs['Metallic'])
+    if 'NormalGL' in mp:
+        nm = nt.nodes.new('ShaderNodeNormalMap')
+        nm.inputs['Strength'].default_value = 0.6
+        nt.links.new(_box_image(nt, mp['NormalGL'], sc_, False).outputs['Color'], nm.inputs['Color'])
+        nt.links.new(nm.outputs['Normal'], b.inputs['Normal'])
+    return m
+
+
+def imperfections(m, folders, amount=float(opts.get("imperfection_amount", 0.22)), scale=None):
+    """Breaks up a glossy coat with scanned smudges, fingerprints and dust (their roughness or opacity maps): on a
+    near-black glossy surface the reflections then vary across the surface, which is much of what separates a
+    crafted, handled object from a perfect CG one."""
+    nt = m.node_tree
+    b = nt.nodes['Principled BSDF']
+    sc_ = scale or 3.0 / H
+    acc = None
+    for folder in folders:
+        mp = _maps(folder)
+        key = 'Roughness' if 'Roughness' in mp else ('Opacity' if 'Opacity' in mp else None)
+        if not key:
+            continue
+        v = _box_image(nt, mp[key], sc_, False).outputs['Color']
+        if acc is None:
+            acc = v
+        else:
+            mx = nt.nodes.new('ShaderNodeMath')
+            mx.operation = 'MAXIMUM'
+            nt.links.new(acc, mx.inputs[0])
+            nt.links.new(v, mx.inputs[1])
+            acc = mx.outputs['Value']
+    if acc is None:
+        return m
+    for socket_name, base in (('Coat Roughness', b.inputs['Coat Roughness'].default_value), ('Roughness', None)):
+        mr = nt.nodes.new('ShaderNodeMapRange')
+        nt.links.new(acc, mr.inputs['Value'])
+        if base is not None:
+            mr.inputs['To Min'].default_value = base
+            mr.inputs['To Max'].default_value = base + amount
+            nt.links.new(mr.outputs['Result'], b.inputs[socket_name])
+        else:
+            link = next((l for l in nt.links if l.to_socket == b.inputs['Roughness']), None)
+            if link is None:
+                continue
+            add = nt.nodes.new('ShaderNodeMath')
+            add.operation = 'ADD'
+            mr.inputs['To Min'].default_value = 0.0
+            mr.inputs['To Max'].default_value = amount * 0.6
+            nt.links.new(link.from_socket, add.inputs[0])
+            nt.links.new(mr.outputs['Result'], add.inputs[1])
+            nt.links.new(add.outputs['Value'], b.inputs['Roughness'])
+    return m
+
+
 PRESETS = {
     'obsidian': mat_obsidian, 'bronze': mat_bronze,
     'chrome': lambda: mat_simple('chrome', (0.95, 0.95, 0.96), 0.04, metal=1.0),
     'porcelain': lambda: mat_simple('porcelain', (0.92, 0.90, 0.87), 0.18, coat=0.8, sss=0.15),
     'lacquer-red': lambda: mat_simple('lacquer-red', (0.35, 0.02, 0.015), 0.2, coat=0.9),
     'clay': lambda: mat_simple('clay', (0.5, 0.5, 0.5), 0.6),
+    'obsidian-satin': lambda: mat_simple('obsidian-satin', (0.004, 0.004, 0.005), 0.20, coat=0.4),   # (rougher than 0.2 it turned grey under the strips)
     'ember': lambda: mat_ember(),
 }
 made = {}
+IMPERF = [f for f in opts.get('imperfections', '').split(',') if f]
 for rule in filter(None, opts['materials'].split(',')):
-    pat, preset = rule.split('=')
+    pat, preset = rule.split('=', 1)
     if preset not in made:
-        made[preset] = PRESETS[preset]()
+        if preset.startswith('pbr:'):                  # (a scanned set: pbr:/path/to/folder)
+            made[preset] = mat_pbr('pbr-' + preset.rsplit('/', 1)[-1], preset[4:])
+        else:
+            made[preset] = PRESETS[preset]()
+        if IMPERF and preset in ('obsidian', 'obsidian-satin', 'lacquer-red', 'porcelain'):
+            imperfections(made[preset], IMPERF)
     for o in meshes:
         if fnmatch.fnmatch(o.name, pat):
             o.data.materials.clear()

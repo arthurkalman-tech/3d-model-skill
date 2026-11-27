@@ -262,6 +262,86 @@ def inlay(name, skin, path, width, depth, recess=0.0003, taper=(0.2, 0.3), voxel
     return fuse(name, band(name + '-p', secs, coll), voxel=voxel, smooth_iterations=0)
 
 
+def _resample(path, n):
+    import numpy as np
+    P = np.asarray(path, float)
+    L = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))])
+    t = np.linspace(0, L[-1], n)
+    return [(float(np.interp(x, L, P[:, 0])), float(np.interp(x, L, P[:, 1]))) for x in t]
+
+
+def plate(name, skin, path, width, offset=0.0008, thickness=0.004, crown=None, n_along=80, n_across=16,
+          min_width=0.0006, coll=None):
+    """A clean piece that sits on the skin: a quad grid along `path` [(x, z), ...] and across it, its back face on
+    the skin (`offset` behind it: seated, not floating), its front face `thickness` in front, side walls all round.
+    `width(t)` is the full width at t in [0, 1] along the path, or a pair (left(t), right(t)) for an asymmetric piece;
+    `thickness(t)` may vary; `crown(u, t)` (u in [-1, 1] across) adds a forward profile (a keel, a dome).
+    This is how to build in layers without the voxel fuse, whose lumps showed in every reflection: each piece keeps
+    analytic, tense surfaces, and `finish()` gives all of them the same crisp bevel."""
+    pts = [Vector((x, 0.0, z)) for x, z in _resample(path, n_along)]
+    front, back = [], []
+    for i, p in enumerate(pts):
+        t = i / (len(pts) - 1)
+        a, b_ = pts[max(i - 1, 0)], pts[min(i + 1, len(pts) - 1)]
+        tang = Vector(((b_ - a).x, 0.0, (b_ - a).z)).normalized()
+        side = Vector((tang.z, 0.0, -tang.x))           # (to the right of the path, seen from the front)
+        if isinstance(width, tuple):
+            wl, wr = width[0](t), width[1](t)
+        else:
+            wl = wr = (width(t) if callable(width) else width) / 2
+        if wl + wr < min_width:
+            k = min_width / max(wl + wr, 1e-9)
+            wl, wr = wl * k if wl > 0 else min_width / 2, wr * k if wr > 0 else min_width / 2
+        th = thickness(t) if callable(thickness) else thickness
+        rf, rb = [], []
+        for j in range(n_across + 1):
+            u = -1 + 2 * j / n_across
+            q = p + side * (u * (wr if u > 0 else wl))
+            bk = skin.at(q.x, q.z, offset)
+            c = crown(u, t) if crown else 0.0
+            rb.append(bk)
+            rf.append(Vector((bk.x, bk.y - th - c, bk.z)))
+        front.append(rf)
+        back.append(rb)
+    bm = bmesh.new()
+    F = [[bm.verts.new(v) for v in row] for row in front]
+    B = [[bm.verts.new(v) for v in row] for row in back]
+    na, nc = len(F), len(F[0])
+    for i in range(na - 1):
+        for j in range(nc - 1):
+            bm.faces.new((F[i][j], F[i][j + 1], F[i + 1][j + 1], F[i + 1][j]))
+            bm.faces.new((B[i][j], B[i + 1][j], B[i + 1][j + 1], B[i][j + 1]))
+    for i in range(na - 1):                             # (side walls along the two long edges)
+        bm.faces.new((F[i][0], F[i + 1][0], B[i + 1][0], B[i][0]))
+        bm.faces.new((F[i][-1], B[i][-1], B[i + 1][-1], F[i + 1][-1]))
+    for j in range(nc - 1):                             # (end walls)
+        bm.faces.new((F[0][j], B[0][j], B[0][j + 1], F[0][j + 1]))
+        bm.faces.new((F[-1][j], F[-1][j + 1], B[-1][j + 1], B[-1][j]))
+    bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=1e-7)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    o = from_bmesh(name, bm, coll)
+    for f in o.data.polygons:
+        f.use_smooth = True
+    return o
+
+
+def finish(obj, width=0.0006, angle_deg=30, segments=3):
+    """The same crisp bevel on every edge sharper than `angle_deg`, with hardened normals: flat faces stay flat and
+    a thin line of light runs along each edge. Consistent bevels across pieces are a large part of what reads as
+    finished; mixed soft and jagged edges read as cheap."""
+    bv = obj.modifiers.new('finish', 'BEVEL')
+    bv.limit_method = 'ANGLE'
+    bv.angle_limit = math.radians(angle_deg)
+    bv.width = width
+    bv.segments = segments
+    bv.harden_normals = True
+    bv.miter_outer = 'MITER_ARC'
+    apply_all(obj)
+    for p in obj.data.polygons:
+        p.use_smooth = True
+    return obj
+
+
 def prism(name, poly, y0, y1, coll=None):
     """A prism of a polygon of the (x, z) plane, from depth y0 to y1 (a cut, a step)."""
     bm = bmesh.new()
