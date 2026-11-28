@@ -38,8 +38,10 @@ argv = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
 opts = {'out': 'hero.png', 'materials': '', 'view': 'front', 'size': '1920x1080', 'samples': '128', 'frame': '0.72',
         'accent': '1.0,0.55,0.25', 'inner': '', 'front': '-Y', 'exposure': '0', 'lens': '85'}
 i = 0
+argv_keys = set()
 while i < len(argv):
     opts[argv[i][2:]] = argv[i + 1]
+    argv_keys.add(argv[i][2:])
     i += 2
 sc = bpy.context.scene
 FRONT = {'-Y': Vector((0, -1, 0)), '+Y': Vector((0, 1, 0)), '-X': Vector((-1, 0, 0)), '+X': Vector((1, 0, 0))}[opts['front']]
@@ -364,6 +366,18 @@ def remap_generated(obj, metal_folder=None, accent_emission=True):
 if opts.get('remap'):                                  # (--remap 1: rebuild generated materials, see above)
     for o in meshes:
         remap_generated(o)
+if opts.get('plan'):                                   # (--plan zones_dir: a generated model's zones, see generation.md)
+    import os as _os
+    sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), 'generation'))
+    import zone_material
+    for o in meshes:
+        zone_material.apply(o, opts['plan'], H)
+    if 'exposure' not in argv_keys:
+        # the rig was tuned on a near-black glossy mask: a white bust or a pale creature burnt out at 0. Exposure from
+        # the zones' mean brightness (metals count half: they show the lights more than their colour); measured: the
+        # black-and-gold mask stays at 0, a porcelain-and-chrome bust lands near -2, which read best of 0, -1 and -2.
+        opts['exposure'] = str(zone_material.auto_exposure(opts['plan']))
+        print('EXPOSURE auto', opts['exposure'], flush=True)
 
 made = {}
 IMPERF = [f for f in opts.get('imperfections', '').split(',') if f]

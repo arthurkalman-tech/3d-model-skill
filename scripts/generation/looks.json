@@ -1,0 +1,340 @@
+{
+ "_doc": "Material looks for the zones of a generated model. Read by blender_hero_lookdev.py (--plan) and by the three.js builder, so that both render the same numbers. base: a linear RGB colour, or \"albedo\" to keep the generated texture (graded by saturation and value). albedo_mix: share of the generated texture kept under a colour base (its variation). rough: roughness, or [ridge, hollow] driven by cavity (Cycles Pointiness in Blender, a baked curvature map in the engine). cavity_tint: colour multiplied into the hollows (soot, patina). coat / coat_rough: clear coat. sss: subsurface weight. sheen: for fibres. grain: a fine bump. emission: [r, g, b, strength]. A zone in the plan may override any key.",
+ "obsidian": {
+  "base": [
+   0.006,
+   0.006,
+   0.007
+  ],
+  "rough": [
+   0.06,
+   0.3
+  ],
+  "metal": 0,
+  "coat": 0.9,
+  "coat_rough": 0.03,
+  "cavity_tint": [
+   3.3,
+   1.7,
+   1.0
+  ],
+  "grain": 0.06
+ },
+ "obsidian-satin": {
+  "base": [
+   0.004,
+   0.004,
+   0.005
+  ],
+  "rough": 0.2,
+  "metal": 0,
+  "coat": 0.4,
+  "coat_rough": 0.05
+ },
+ "gold": {
+  "base": [
+   0.9,
+   0.62,
+   0.26
+  ],
+  "albedo_mix": 0.25,
+  "rough": [
+   0.16,
+   0.38
+  ],
+  "metal": 1,
+  "cavity_tint": [
+   0.45,
+   0.35,
+   0.25
+  ]
+ },
+ "bronze": {
+  "base": [
+   0.36,
+   0.22,
+   0.1
+  ],
+  "albedo_mix": 0.2,
+  "rough": [
+   0.28,
+   0.65
+  ],
+  "metal": 1,
+  "cavity_tint": [
+   0.25,
+   0.75,
+   1.2
+  ],
+  "grain": 0.12
+ },
+ "copper": {
+  "base": [
+   0.8,
+   0.42,
+   0.28
+  ],
+  "albedo_mix": 0.2,
+  "rough": [
+   0.22,
+   0.55
+  ],
+  "metal": 1,
+  "cavity_tint": [
+   0.3,
+   0.9,
+   0.8
+  ]
+ },
+ "silver": {
+  "base": [
+   0.92,
+   0.92,
+   0.93
+  ],
+  "albedo_mix": 0.15,
+  "rough": [
+   0.08,
+   0.25
+  ],
+  "metal": 1,
+  "cavity_tint": [
+   0.5,
+   0.5,
+   0.5
+  ]
+ },
+ "chrome": {
+  "base": [
+   0.95,
+   0.95,
+   0.96
+  ],
+  "rough": 0.04,
+  "metal": 1
+ },
+ "steel": {
+  "base": [
+   0.55,
+   0.56,
+   0.58
+  ],
+  "albedo_mix": 0.3,
+  "rough": [
+   0.22,
+   0.45
+  ],
+  "metal": 1,
+  "cavity_tint": [
+   0.5,
+   0.5,
+   0.5
+  ]
+ },
+ "porcelain": {
+  "base": [
+   0.92,
+   0.9,
+   0.87
+  ],
+  "albedo_mix": 0.15,
+  "rough": 0.18,
+  "metal": 0,
+  "coat": 0.8,
+  "coat_rough": 0.03,
+  "sss": 0.15
+ },
+ "enamel": {
+  "base": "albedo",
+  "saturation": 1.4,
+  "value": 1.1,
+  "rough": 0.12,
+  "metal": 0,
+  "coat": 1.0,
+  "coat_rough": 0.02
+ },
+ "lacquer": {
+  "base": "albedo",
+  "saturation": 1.3,
+  "value": 0.9,
+  "rough": 0.25,
+  "metal": 0,
+  "coat": 0.9,
+  "coat_rough": 0.03
+ },
+ "ceramic-matte": {
+  "base": "albedo",
+  "saturation": 1.0,
+  "value": 0.9,
+  "rough": 0.55,
+  "metal": 0,
+  "coat": 0.15,
+  "coat_rough": 0.2
+ },
+ "marble": {
+  "base": "albedo",
+  "saturation": 0.8,
+  "value": 1.15,
+  "rough": [
+   0.18,
+   0.4
+  ],
+  "metal": 0,
+  "coat": 0.3,
+  "coat_rough": 0.08,
+  "sss": 0.2,
+  "cavity_tint": [
+   0.7,
+   0.7,
+   0.68
+  ]
+ },
+ "stone": {
+  "base": "albedo",
+  "saturation": 0.9,
+  "value": 1.0,
+  "rough": [
+   0.65,
+   0.9
+  ],
+  "metal": 0,
+  "cavity_tint": [
+   0.45,
+   0.43,
+   0.4
+  ],
+  "grain": 0.25
+ },
+ "jade": {
+  "base": "albedo",
+  "saturation": 1.2,
+  "value": 0.9,
+  "rough": 0.2,
+  "metal": 0,
+  "coat": 0.5,
+  "coat_rough": 0.05,
+  "sss": 0.5
+ },
+ "skin": {
+  "base": "albedo",
+  "saturation": 1.05,
+  "value": 1.0,
+  "rough": [
+   0.38,
+   0.6
+  ],
+  "metal": 0,
+  "sss": 0.3,
+  "cavity_tint": [
+   0.6,
+   0.45,
+   0.4
+  ]
+ },
+ "wet-skin": {
+  "base": "albedo",
+  "saturation": 1.1,
+  "value": 0.95,
+  "rough": [
+   0.1,
+   0.3
+  ],
+  "metal": 0,
+  "coat": 0.6,
+  "coat_rough": 0.05,
+  "sss": 0.2
+ },
+ "fur": {
+  "base": "albedo",
+  "saturation": 1.0,
+  "value": 0.95,
+  "rough": 0.75,
+  "metal": 0,
+  "sheen": 0.3,
+  "cavity_tint": [
+   0.4,
+   0.4,
+   0.4
+  ],
+  "grain": 0.3
+ },
+ "moss": {
+  "base": "albedo",
+  "saturation": 0.6,
+  "value": 0.7,
+  "rough": 0.9,
+  "metal": 0,
+  "sheen": 0.4,
+  "grain": 0.4
+ },
+ "bone": {
+  "base": "albedo",
+  "saturation": 0.8,
+  "value": 1.05,
+  "rough": [
+   0.35,
+   0.6
+  ],
+  "metal": 0,
+  "sss": 0.15,
+  "cavity_tint": [
+   0.55,
+   0.5,
+   0.42
+  ]
+ },
+ "wood": {
+  "base": "albedo",
+  "saturation": 1.0,
+  "value": 0.9,
+  "rough": [
+   0.45,
+   0.7
+  ],
+  "metal": 0,
+  "cavity_tint": [
+   0.5,
+   0.45,
+   0.4
+  ],
+  "grain": 0.2
+ },
+ "cloth": {
+  "base": "albedo",
+  "saturation": 1.0,
+  "value": 1.0,
+  "rough": 0.8,
+  "metal": 0,
+  "sheen": 0.8
+ },
+ "glass": {
+  "base": "albedo",
+  "saturation": 1.1,
+  "value": 1.0,
+  "rough": 0.05,
+  "metal": 0,
+  "transmission": 0.85
+ },
+ "emission": {
+  "base": [
+   0.02,
+   0.01,
+   0.005
+  ],
+  "rough": 0.3,
+  "metal": 0,
+  "emission": [
+   1.0,
+   0.45,
+   0.1,
+   8.0
+  ]
+ },
+ "albedo": {
+  "base": "albedo",
+  "saturation": 1.0,
+  "value": 1.0,
+  "rough": "map",
+  "metal": "map"
+ }
+}

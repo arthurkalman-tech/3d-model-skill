@@ -1,0 +1,170 @@
+"""Split a generated model's texture into material zones, from a short material plan.
+
+    python material_zones.py model.glb plan.json out_dir/
+
+A generated texture says WHERE each material is, not what it is (an obsidian came out as silver plastic, a bronze
+washed out). The plan names the materials (2 to 5) with a rough colour each, as they look in the chosen concept; this
+script finds each one in the texture and writes one mask per zone, in the model's UV space. The materials themselves
+are then built from the zones' parameters, in Blender (`blender_hero_lookdev.py --plan`) and in the engine, with the
+same numbers.
+
+plan.json:
+
+    {"zones": [
+      {"name": "obsidian", "hint": [0.05, 0.05, 0.06], "look": "obsidian"},
+      {"name": "gold",     "hint": [0.80, 0.55, 0.20], "look": "gold", "metal": 1},
+      {"name": "core",     "hint": [1.00, 0.70, 0.25], "look": "emission", "fixed": true}
+    ]}
+
+- `hint`: the zone's colour in the concept, linear-ish 0-1 RGB (eyeballed is fine). Hints are starting points: the
+  centres move to the texture's real colours (k-means), unless `"fixed": true` (keep a small zone, such as a glowing
+  core, from being swallowed by a large neighbour).
+- `metal`: 0 or 1 when the zone is clearly metal or not. Used only when the texture's metal map is informative
+  (two clear groups); on the test models it was on a bust, and uniform (all metal) on a mask.
+- `look`: the material preset; see `references/generation.md`. Other keys are passed through to the material.
+- `paint`: the zone is not in the texture (a glowing core the image-to-3D model rendered dark): it is painted from a
+  view instead, by `blender_paint_zone.py`, and skipped here.
+- `where`: where the zone is, in the coordinates of the zone board's front tile (0-1 from its top-left corner):
+  `{"box": [u0, v0, u1, v1]}`, `{"boxes": [[...], [...]]}` or `{"at": [u, v], "radius": r}`. Texels outside pay a penalty growing with their
+  distance (`strength`, default 200: 5 % of the tile outside costs as much as 10 colour units). Needs `position.png`
+  from `blender_bake_surface.py`. On a creature head, colour alone put the white muzzle with the bone antlers and
+  part of the antlers with the moss; a box above the ears for the antlers settled it.
+- `lightness_weight` (top level, default 0.35): how much lightness counts against hue and chroma.
+
+Writes `zone-<name>.png` (8-bit masks, soft at the borders), `zone-id.png` (one colour per zone, for the board),
+`albedo.png` and `mr.png` (the textures extracted from the GLB), and `zones.json` (the plan plus each zone's share of
+the texture and its final colour). Needs numpy, Pillow and scipy.
+"""
+import io
+import json
+import os
+import struct
+import sys
+
+import numpy as np
+from PIL import Image
+
+PALETTE = [(230, 60, 60), (60, 200, 90), (70, 120, 255), (250, 200, 40), (200, 70, 220), (40, 210, 220),
+           (255, 140, 30), (150, 150, 150)]
+
+
+def glb_textures(path):
+    data = open(path, 'rb').read()
+    total = struct.unpack('<I', data[8:12])[0]
+    off, js, binc = 12, None, None
+    while off < total:
+        ln, typ = struct.unpack('<II', data[off:off + 8])
+        chunk = data[off + 8:off + 8 + ln]
+        if typ == 0x4E4F534A:
+            js = json.loads(chunk)
+        else:
+            binc = chunk
+        off += 8 + ln
+
+    def image(tex_index):
+        src = js['textures'][tex_index]['source']
+        bv = js['bufferViews'][js['images'][src]['bufferView']]
+        o = bv.get('byteOffset', 0)
+        return Image.open(io.BytesIO(binc[o:o + bv['byteLength']]))
+    pbr = js['materials'][0].get('pbrMetallicRoughness', {})
+    albedo = image(pbr['baseColorTexture']['index'])
+    mr = image(pbr['metallicRoughnessTexture']['index']) if 'metallicRoughnessTexture' in pbr else None
+    return albedo, mr
+
+
+def srgb_to_lab(rgb):
+    c = np.where(rgb <= 0.04045, rgb / 12.92, ((rgb + 0.055) / 1.055) ** 2.4)
+    m = np.array([[0.4124, 0.3576, 0.1805], [0.2126, 0.7152, 0.0722], [0.0193, 0.1192, 0.9505]])
+    xyz = c @ m.T / np.array([0.95047, 1.0, 1.08883])
+    f = np.where(xyz > 0.008856, np.cbrt(xyz), 7.787 * xyz + 16 / 116)
+    return np.stack([116 * f[..., 1] - 16, 500 * (f[..., 0] - f[..., 1]), 200 * (f[..., 1] - f[..., 2])], -1)
+
+
+def main():
+    glb, plan_path, out = sys.argv[1:4]
+    os.makedirs(out, exist_ok=True)
+    plan = json.load(open(plan_path))
+    zones = [z for z in plan['zones'] if not z.get('paint')]   # painted zones come from blender_paint_zone.py
+    albedo, mr = glb_textures(glb)
+    albedo.convert('RGB').save(os.path.join(out, 'albedo.png'))
+    rgb = np.asarray(albedo.convert('RGB')).astype(np.float32) / 255
+    h, w = rgb.shape[:2]
+    # lightness weighs less than hue and chroma: a generated texture carries baked light (a near-black glossy
+    # surface comes out in dark and light greys), while the hue is what tells gold from obsidian. With plain Lab,
+    # the light greys took the gold zone and the gold took the next one.
+    LW = np.array([float(plan.get('lightness_weight', 0.35)), 1.5, 1.5], np.float32)
+    feats = [srgb_to_lab(rgb) * LW]
+    metal_w = 0.0
+    if mr is not None:
+        mr.convert('RGB').save(os.path.join(out, 'mr.png'))
+        metal = np.asarray(mr.convert('RGB'))[..., 2].astype(np.float32) / 255
+        lo, hi = (metal < 0.2).mean(), (metal > 0.8).mean()
+        if lo > 0.1 and hi > 0.1:                 # two clear groups: the metal map carries information
+            metal_w = 40.0
+    if metal_w:
+        feats.append((metal * metal_w)[..., None])
+    X = np.concatenate(feats, -1).reshape(-1, len(feats) + 2 if metal_w else 3)
+
+    def hint_feat(z):
+        lab = srgb_to_lab(np.array(z['hint'], np.float32)) * LW
+        if metal_w:
+            return np.append(lab, z.get('metal', 0.5) * metal_w)
+        return lab
+    C = np.stack([hint_feat(z) for z in zones]).astype(np.float32)
+    fixed = np.array([bool(z.get('fixed')) for z in zones])
+    # zones that say where they are: a penalty growing with the distance outside their region, in the coordinates of
+    # the zone board's front tile (0-1 from its top-left corner), from the baked position map
+    pen = np.zeros((h * w, len(zones)), np.float32)
+    pos_path, box_path = os.path.join(out, 'position.png'), os.path.join(out, 'bbox.json')
+    if any(z.get('where') for z in zones):
+        if not (os.path.exists(pos_path) and os.path.exists(box_path)):
+            sys.exit('a zone has "where": bake position.png first (blender_bake_surface.py model.glb ' + out + ')')
+        bb = json.load(open(box_path))
+        lo, hi = np.array(bb['lo']), np.array(bb['hi'])
+        P = lo + np.asarray(Image.open(pos_path).convert('RGB')).reshape(-1, 3) / 255.0 * (hi - lo)
+        Cc, S = (lo + hi) / 2, 2.1 * np.linalg.norm(hi - lo) / 2
+        tu, tv = (P[:, 0] - Cc[0]) / S + 0.5, 0.5 - (P[:, 2] - Cc[2]) / S
+        for k, z in enumerate(zones):
+            wh = z.get('where')
+            if not wh:
+                continue
+            if 'box' in wh or 'boxes' in wh:
+                d = np.full(tu.shape, np.inf)
+                for u0, v0, u1, v1 in wh.get('boxes', [wh.get('box')]):
+                    d = np.minimum(d, np.hypot(np.maximum(np.maximum(u0 - tu, tu - u1), 0),
+                                               np.maximum(np.maximum(v0 - tv, tv - v1), 0)))
+            else:
+                d = np.maximum(np.hypot(tu - wh['at'][0], tv - wh['at'][1]) - wh.get('radius', 0.05), 0)
+            pen[:, k] = (d * float(wh.get('strength', 200))) ** 2
+    rng = np.random.default_rng(0)
+    pick = rng.choice(len(X), size=min(len(X), 250000), replace=False)
+    sample, spen = X[pick], pen[pick]
+    for _ in range(15):
+        d = ((sample[:, None, :] - C[None]) ** 2).sum(-1) + spen
+        lab = d.argmin(1)
+        for k in range(len(zones)):
+            if not fixed[k] and (lab == k).sum() > 50:
+                C[k] = sample[lab == k].mean(0)
+    d = ((X[:, None, :] - C[None]) ** 2).sum(-1) + pen
+    sigma = float(plan.get('softness', 6.0))
+    p = np.exp(-(d - d.min(1, keepdims=True)) / (2 * sigma ** 2))
+    p /= p.sum(1, keepdims=True)
+    P = p.reshape(h, w, len(zones))
+    ids = P.argmax(-1)
+    idimg = np.zeros((h, w, 3), np.uint8)
+    report = []
+    for k, z in enumerate(zones):
+        Image.fromarray((P[..., k] * 255 + 0.5).astype(np.uint8), 'L').save(os.path.join(out, f'zone-{z["name"]}.png'))
+        idimg[ids == k] = PALETTE[k % len(PALETTE)]
+        members = rgb.reshape(-1, 3)[ids.ravel() == k]
+        colour = members.mean(0).round(3).tolist() if len(members) else z['hint']
+        report.append(dict(z, share=round(float((ids == k).mean()), 4), texture_colour=colour,
+                           id_colour=PALETTE[k % len(PALETTE)]))
+        print(f'ZONE {z["name"]:<12} {(ids == k).mean():6.1%} of the texture, texture colour {colour}', flush=True)
+    Image.fromarray(idimg).save(os.path.join(out, 'zone-id.png'))
+    json.dump({'zones': report, 'metal_map_used': bool(metal_w), 'size': [w, h]},
+              open(os.path.join(out, 'zones.json'), 'w'), indent=1)
+
+
+if __name__ == '__main__':
+    main()

@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+- `references/generation.md` corrected: measured durations (2 to 4 minutes for a hard object, 16 to 23 for a furry
+  creature, mostly in the export), the DINOv3 licence read in full, mlx-spatial pinned to commit `d2cc98e`,
+  trellis-mac as a fallback, models excluded in the EU or non-commercial listed, the port's "preview" mesh tier.
+- `scripts/generation/concept_alpha.py`: cuts a concept on black into RGBA, so that image-to-3D never runs its
+  non-commercial background-removal model, and stops on a busy background or a cropped subject (the image that
+  forced two restarts fails three checks). 0.97 to 0.997 overlap with the model's own cut-out on three concepts.
+- `mlx_guard.py` now really caps MLX memory: `mx.set_memory_limit` alone let a 2 GB-limited run reach 7.4 GB.
+  Both guards were made to stop a run on purpose.
+- Concept edits in one sentence (`mflux-generate-flux2-edit`, same weights, offline).
+- A material plan instead of one hard-coded remap: `material_zones.py` (zones found in the generated texture from
+  rough colour hints, hue weighed over baked light, optional regions), `blender_zone_board.py` (the zones on the
+  model, to check), `blender_paint_zone.py` (a zone the texture lost, such as a glowing core, painted from a view and
+  projected in the shader), `looks.json` (about twenty looks with their numbers), `blender_hero_lookdev.py --plan`.
+- `scripts/three/zone-material.js`: the same zones and looks as a TSL node material for three.js r187, with
+  `blender_bake_surface.py` for the cavity and position maps.
+- `concept_sheet.py`: the concept images of a brief, checked for image-to-3D, on one sheet.
+
 ## 0.4.0 - 2026-11-27
 
 - Local generation (`references/generation.md`): concept images from text (FLUX.2 klein 4B through mflux) as the

@@ -14,9 +14,10 @@ generation, and before any download.
 - Install (macOS, Apple silicon)
 - Other machines, and no generation at all
 - Memory: the two guards, and the settings that held
+- Changing a concept in one sentence
 - Writing the concept prompts
 - From image to 3D
-- Rebuilding the material
+- Rebuilding the material: a material plan and zones
 - What is still weak
 - Lessons
 
@@ -38,12 +39,18 @@ result stayed "simple" for the owner. Generation brings that density of decision
 
 1. **Brief** (step 0) with the user, plus: may models be downloaded (about 40 GB in all), is the use commercial?
 2. **Concepts**: four directions, two seeds each, from written prompts (about 15 s per image). Show them side by
-   side. The user picks, mixes or asks for new directions (a new direction is seconds away).
-3. **3D**: the chosen image through the image-to-3D model (about 3 minutes at the safe settings).
-4. **Check in clay** from three views (`blender_clay_views.py`), like any base: it must read without its texture.
-5. **Material and light**: rebuild the material from the generated albedo (`blender_hero_lookdev.py --remap 1`),
+   side. The user picks, mixes, asks for new directions (a new direction is seconds away), or asks for a change to
+   the chosen image in one sentence ("the same mask, the slit in cyan"): an edit keeps the rest of the image.
+3. **Cut the concept** into an RGBA image (`scripts/generation/concept_alpha.py`). It checks the background is plain
+   and the subject is not cut by the frame, and its alpha lets the image-to-3D model skip its background-removal
+   model (non-commercial licence, see below).
+4. **3D**: the RGBA image through the image-to-3D model. Measured at the safe settings: 2 to 4 minutes for a hard
+   object (six runs, 116 to 225 s); 16 to 23 minutes for a furry creature head, of which about 20 in the final UV
+   unwrap of the export, and one export failure in three runs. Say the expected duration before the run.
+5. **Check in clay** from three views (`blender_clay_views.py`), like any base: it must read without its texture.
+6. **Material and light**: rebuild the material from the generated albedo (`blender_hero_lookdev.py --remap 1`),
    then light it with the usual recipe. Judge next to the concept.
-6. **Then the usual steps**: clean-up where needed, export, engine, cost, life. A generated mesh is dense (about
+7. **Then the usual steps**: clean-up where needed, export, engine, cost, life. A generated mesh is dense (about
    200,000 faces after simplification) and has a baked texture: budget it like any hero.
 
 ## Consent, licences, downloads
@@ -54,13 +61,25 @@ Show each download before it happens (link, author, licence, size). What the pro
 |------|---------|-------|
 | mflux (code, image generation on MLX) | MIT | `pip install "mflux>=0.24"` |
 | FLUX.2 klein 4B (weights, text to image) | Apache 2.0, commercial use allowed | not gated; about 22 GB in the Hugging Face cache |
-| mlx-spatial (code, TRELLIS.2 on MLX) | MIT | install from its main branch for the 8-bit bundle |
-| TRELLIS.2 weights (Microsoft) | MIT | |
-| 8-bit bundle `appautomaton/trellis2-mlx-8bit` | several licences | about 11 GB, not gated; it includes RMBG-2.0 (**CC BY-NC 4.0, non-commercial**) and DINOv3 (Meta licence with conditions): the whole bundle is non-commercial unless commercial rights to RMBG-2.0 are obtained |
+| mlx-spatial (code, TRELLIS.2 on MLX) | MIT | pin the commit the project ran: `d2cc98ef7fb2166dc7e3b826b487e80f6f5027dc` (the release 0.0.3 did not read the 8-bit bundle) |
+| TRELLIS.2 weights (Microsoft), in the 8-bit bundle | MIT | |
+| DINOv3 ViT-L/16 (Meta), in the bundle, needed | DINOv3 License (read in full, version of 19 August 2025) | free to use, copy, modify and redistribute, commercial use not excluded; conditions: redistribute only with a copy of the agreement, comply with law and trade controls, no military, weapons, nuclear or espionage use, no reverse engineering of its components, acknowledge it in research publications; California law |
+| RMBG-2.0 (BRIA), in the bundle, avoidable | **CC BY-NC 4.0, non-commercial** | only used for images without an alpha channel. Give an RGBA image (`concept_alpha.py`) and leave out `--rmbg-root`; to be sure it is never used, download the bundle without it (`--exclude "rmbg/*"`) |
 
-A public skill or repository must not redistribute the weights: each user downloads them. Image models whose
-licence was excluded: Hunyuan3D (its licence does not apply in the EU, the UK or South Korea), FLUX.2 klein 9B and
-Qwen-Image 2.1 (non-commercial). Generated images and models are new work, but write prompts without names of
+The bundle (about 11 GB, not gated) says that its complete use is non-commercial because of RMBG-2.0. Without the
+RMBG files and with RGBA inputs, what remains is MIT (TRELLIS.2, mlx-spatial) and the DINOv3 License. That is a
+reading of the licence texts, not legal advice: for commercial work, have it checked.
+
+A public skill or repository must not redistribute the weights: each user downloads them.
+
+Excluded, checked in November 2026:
+
+- **Not licensed in the EU, the UK or South Korea** (Tencent licence: "does not apply" there): Hunyuan3D 2.0, 2.1,
+  Omni and Part, Hunyuan3D-Paint, HY-Motion 1.0 (text to motion), BPT (its repository carries the same licence,
+  although its model page says MIT: the stricter text is retained). Make-It-Animatable 2 builds on Hunyuan3D 2.1's
+  shape encoder: treat it as excluded too until that is cleared.
+- **Non-commercial**: FLUX.2 klein 9B, FLUX.2 dev, FLUX.1 Kontext dev, Qwen-Image 2.1, PartPacker, RGB-X,
+  RigAnything, ActionMesh, SUPIR, and motion models trained on SMPL or AMASS data (MoMask, MDM, MotionGPT, EDGE). Generated images and models are new work, but write prompts without names of
 existing characters, brands or living artists.
 
 ## Install (macOS, Apple silicon)
@@ -75,13 +94,21 @@ HF_HOME=flux/hf flux/.venv/bin/hf download black-forest-labs/FLUX.2-klein-4B
 
 # image to 3D
 uv venv trellis/.venv --python 3.13
-uv pip install --python trellis/.venv/bin/python "mlx-spatial @ git+https://github.com/appautomaton/mlx-spatial.git@main"
-trellis/.venv/bin/hf download appautomaton/trellis2-mlx-8bit --local-dir trellis/weights/trellis2-mlx-8bit
+uv pip install --python trellis/.venv/bin/python \
+    "mlx-spatial @ git+https://github.com/appautomaton/mlx-spatial.git@d2cc98ef7fb2166dc7e3b826b487e80f6f5027dc"
+trellis/.venv/bin/hf download appautomaton/trellis2-mlx-8bit --local-dir trellis/weights/trellis2-mlx-8bit \
+    --exclude "rmbg/*"                                  # RGBA inputs only: no non-commercial background removal
 trellis/.venv/bin/mlx-spatial-trellis2 --root trellis/weights/trellis2-mlx-8bit validate     # ready=True
 ```
 
-The released mlx-spatial 0.0.3 did not read the 8-bit bundle; its main branch did. Downloads can stop silently
-when a session ends: rerun the same `hf download`, it resumes, and check there is no `*.incomplete` file left.
+The released mlx-spatial 0.0.3 did not read the 8-bit bundle; commit `d2cc98e` of its main branch did. It is a
+young project (one maintainer, a few dozen stars in November 2026): pin the commit, and keep the fallback below in
+mind. Downloads can stop silently when a session ends: rerun the same `hf download`, it resumes, and check there is
+no `*.incomplete` file left.
+
+Fallback if mlx-spatial breaks: trellis-mac (github.com/shivampkumar/trellis-mac, MIT, PyTorch on the Mac GPU),
+reported at 5 min 13 s on an M4 Pro with 24 GB. Not run in the project; texturing a given mesh with it was not
+found.
 
 ## Other machines, and no generation at all
 
@@ -107,23 +134,46 @@ filled the memory and forced a restart, twice, once in "economy" settings, under
 process's memory. MLX allocates unified (Metal) memory, which does not appear in the process's resident memory:
 that watchdog saw nothing.
 
-- Run every generation through `scripts/generation/mlx_guard.py`, which sets the limit inside the process, and
-  `scripts/generation/system_guard.sh`, which watches the memory available to the whole system:
+- Run every generation through `scripts/generation/mlx_guard.py`, which caps MLX memory inside the process, and
+  `scripts/generation/system_guard.sh`, which watches the memory available to the whole system. MLX's own
+  `set_memory_limit` is not a cap (with a 2 GB limit a generation went on to 7.4 GB), so `mlx_guard.py` also ends
+  the process (exit code 3) when MLX's active memory passes the limit. Both stops were tested on purpose: a 2 GB
+  limit ended an image generation in 3 s, and a threshold above the free memory ended a command at once (exit
+  code 137).
 
 ```bash
 G=<skill>/scripts/generation
+trellis/.venv/bin/python $G/concept_alpha.py concept.png concept-rgba.png --sheet alpha-check.png   # exit 2 = stop
 $G/system_guard.sh 6 run.log -- trellis/.venv/bin/python $G/mlx_guard.py 16 mlx-spatial-trellis2 \
-    generate-textured trellis/weights/trellis2-mlx-8bit concept.png --output model.glb \
-    --dino-root trellis/weights/trellis2-mlx-8bit/dinov3 --rmbg-root trellis/weights/trellis2-mlx-8bit/rmbg \
+    generate-textured trellis/weights/trellis2-mlx-8bit concept-rgba.png --output model.glb \
+    --dino-root trellis/weights/trellis2-mlx-8bit/dinov3 \
     --pipeline-type 512 --seed 42 --texture-size 1024 --max-num-tokens 32768
 ```
 
 - One generation at a time. Ask the user before a heavy run, and say what is running.
-- Measured with these settings on an M5 Pro, 48 GB: image to 3D at 512 in 2 min 44 to 2 min 54, MLX peak 5.8 GB;
-  text to image at 1024 x 1024 in about 14 s, peak 8.1 to 8.6 GB. The `1024_cascade` pipeline with a 2048 texture
+- Measured with these settings on an M5 Pro, 48 GB: image to 3D at 512 in 1 min 56 to 3 min 45 for hard objects,
+  MLX peak 5.8 GB, about half of it in the export; 16 to 23 min for a furry creature head; text to image at
+  1024 x 1024 in about 14 s, peak 8.1 to 8.6 GB; an image edit at 1024, peak about 10 GB. The `1024_cascade` pipeline with a 2048 texture
   took 6 min on a simple image and overflowed on a busy one: keep it for simple, isolated subjects.
 - The input image must show the subject alone on a plain background. Background removal did not isolate a subject
-  from a busy background, and the whole picture became "the object".
+  from a busy background, and the whole picture became "the object". `concept_alpha.py` refuses such an image (the
+  one that forced the restarts fails three of its checks).
+
+## Changing a concept in one sentence
+
+When the user likes a concept but wants one change, edit it instead of generating new directions: the edit keeps
+the rest of the image (tested: "the same mask, but the central glowing slit is bright cyan" changed the slit and left
+the leaves, the inlays and the pendants nearly as they were). It uses the same weights, offline:
+
+```bash
+HF_HOME=flux/hf HF_HUB_OFFLINE=1 $G/system_guard.sh 6 e.log -- flux/.venv/bin/python $G/mlx_guard.py 16 \
+    mflux-generate-flux2-edit --model flux2-klein-4b -q 8 --image-paths concepts/B-s7.png \
+    --prompt "the same <object>, but <one change>; keep everything else identical, same view, plain pure black background" \
+    --width 1024 --height 1024 --seed 7 --output concepts/B-s7-edit1.png
+```
+
+Image-to-3D takes a single image: other views made by editing ("the same mask seen from the back") can serve to
+check a design, not to feed the 3D.
 
 ## Writing the concept prompts
 
@@ -151,27 +201,53 @@ blender -b model.blend --python scripts/blender_clay_views.py -- --out clay/ --s
 Judge the clay from three views against the concept. If a part came out wrong, try another seed (a few minutes)
 before editing the mesh.
 
-## Rebuilding the material
+## Rebuilding the material: a material plan and zones
 
 The generated texture is a good map of where each material is, and a poor material: the project's obsidian came
-out as silver plastic, the bronze washed out. `blender_hero_lookdev.py --remap 1` rebuilds it from the albedo:
-warm, saturated pixels become metal (gold or bronze), the rest a coated near-black obsidian, bright orange pixels
-an emissive core. Then light it with the usual recipe.
+out as silver plastic, the bronze washed out. So the material is rebuilt, zone by zone, from a short material plan:
+
+1. **Write the plan** when the concept is chosen: 2 to 5 materials, each with a look from `scripts/generation/looks.json`
+   (obsidian, gold, bronze, copper, silver, steel, porcelain, enamel, lacquer, marble, stone, jade, skin, wet-skin, fur,
+   moss, bone, wood, cloth, glass, emission, or `albedo` to keep the generated texture) and its colour as it appears
+   in the concept (`hint`, eyeballed). A zone may override any number of its look (`rough`, `coat`, `emission`...).
+2. **Find the zones** in the generated texture: `material_zones.py model.glb plan.json zones/`. It seeds a k-means
+   with the hints and weighs hue over lightness (the texture carries baked light: a black glossy surface comes out
+   in dark and light greys; with plain colour distances the light greys took the gold zone). The texture's metal map
+   is used when it is informative (two clear groups: a chrome-and-porcelain bust, not an all-metal mask).
+3. **Look at the zones** on the model before any lookdev: `blender_zone_board.py model.glb zones/ board.png`, flat
+   renders with the texture, the zones and the two blended, about a second each.
+4. **Paint what the texture lost.** The mask's glowing core came out dark in the generated texture: no segmentation
+   can find it. A zone with `"paint": {"view": "front", "polygon": [...], "soft": 0.8}` is drawn on the board's front
+   tile (0-1 from its top-left corner) and projected onto the surfaces facing that view (`blender_paint_zone.py`).
+   `soft` fades it from the centre to the edge; an emission look with `emission_hot` then ramps from a deep colour at
+   the rim to a hot one at the centre. The projection is evaluated in the shader, sharp at any resolution (baked into
+   the 1024 texture, a thin slit came out in steps).
+5. **Light it**: `blender_hero_lookdev.py --plan zones/`, the usual recipe. For the engine, bake the cavity term
+   (`blender_bake_cavity.py`) and build the same material with `scripts/three/zone-material.js`.
 
 ```bash
-blender -b model.blend --python scripts/blender_hero_lookdev.py -- --out hero.png --remap 1 \
-    --view three_quarter --size 1920x1080 --samples 128 --frame 0.8
+P=trellis/.venv/bin/python; G=<skill>/scripts/generation
+$P $G/material_zones.py model.glb plan.json zones/
+blender -b --factory-startup --python $G/blender_paint_zone.py -- model.glb plan.json zones/     # if a zone is painted
+blender -b --factory-startup --python $G/blender_zone_board.py -- model.glb zones/ board.png --concept concept.png
+blender -b model.blend --python <skill>/scripts/blender_hero_lookdev.py -- --out hero.png --plan zones/ \
+    --view front --size 1920x1080 --samples 128 --frame 0.8
 ```
+
+The quicker `--remap 1` (warm saturated pixels to metal, the rest to obsidian) remains for black-and-gold objects;
+it is what the first asset at the level used, and it lost the core.
 
 ## What is still weak
 
-- An emissive core in the concept (a glowing slit) did not survive: the generated texture was not bright or orange
-  enough for the remap to detect it. Add the core as an object afterwards.
+- An emissive core in the concept (a glowing slit) did not survive in the generated texture: paint it (see above).
 - Leaf edges came out slightly irregular, and metal inlays a uniform gold.
 - Fur comes out as chunky sculpted plates rather than hair, and saturated details (moss) can come out neon in the
   generated texture.
 - An image-to-3D run can fail at the very end, in the UV unwrap of the export ("chart_ids must be non-negative"):
   run it again with another `--seed`.
+- The port's own export report flags its mesh as a "preview" tier: its simplifier is not the reference one, and it
+  reports topology gaps. Expect small holes and non-manifold spots; the meshes are fine for rigid objects seen in a
+  render, and need clean-up before anything deforms them.
 - Not yet tested: the generated mesh in the real-time engine, its cost, animation, Windows and Linux.
 
 ## Lessons

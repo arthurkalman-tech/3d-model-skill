@@ -112,8 +112,10 @@ Tools remove known failures; they do not choose a design.
 
 **When the user allows generation, make the variants as concept images and the base by image-to-3D.**
 That is the path that reached the level: four rich directions written as prompts, two seeds each,
-generated locally in about 15 seconds an image; the user picks one; an image-to-3D model turns it
-into a textured 3D model in about 3 minutes; the skill rebuilds its material and light. Scripted
+generated locally in about 15 seconds an image; the user picks one, or asks for one change in a
+sentence (an edit, 15 seconds); the image is cut to RGBA and checked; an image-to-3D model turns it into
+a textured 3D model (2 to 4 minutes for a hard object, up to 25 for a furry creature); the skill rebuilds
+its material and light. Scripted
 masks, however clean, were judged "too simple" again and again; the generated mask chosen this way
 was judged "at the level". The model reproduces the richness of the image it is given, so the level is
 decided at the concept. Memory guards are not optional (a run filled a 48 GB Mac and forced a
@@ -296,7 +298,8 @@ Python 3.8+ and ffmpeg, and were tested against synthetic clips with known answe
 | `scripts/flash_check.py` | Flashes per second on the whole picture and per tile, isolated black frames |
 | `scripts/surface_lines.py` | The lines of a form (crease, ridge, convex edge, fold) read on a depth map, fitted smooth and laid on the surface, as stroke paths |
 | `scripts/example_lower_face_plan.py` | Worked example: lines of a lower face to a stroke plan, in a sculptor's order; the pattern to adapt for another zone |
-| `scripts/generation/mlx_guard.py` | Runs an MLX tool (image or 3D generation) with a memory limit set inside the process |
+| `scripts/generation/mlx_guard.py` | Runs an MLX tool (image or 3D generation) and ends it when MLX memory passes a cap |
+| `scripts/generation/concept_alpha.py` | Cuts a concept on black into RGBA for image-to-3D (no background-removal model) and refuses a busy background or a cropped subject |
 | `scripts/generation/system_guard.sh` | Kills a command when the memory available to the whole system falls under a threshold |
 | `scripts/generation/blender_import_glb.py` | Imports a generated GLB into a .blend for clay views and the hero still |
 | `scripts/blender_hero_lookdev.py` | The hero still with the light and material recipe: presets by object name (obsidian, bronze, chrome, porcelain...), key, strips, narrow rim, reflection bands, embers, `--only` to see one light alone |
