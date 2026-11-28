@@ -237,6 +237,23 @@ out as silver plastic, the bronze washed out. So the material is rebuilt, zone b
    (`exposure.json`). For the engine, bake the cavity term (`blender_bake_surface.py`) and build the same material
    with `scripts/three/zone-material.js`.
 
+What else a plan can carry, each tested on the bench of six first renders:
+
+- **Real fur**: `"fur": {"length": 0.03, "density": 120000, "comb": 0.65, "saturation": 0.45, "avoid": [...],
+  "short": [...]}` on a zone. Blender grows strands (`zone_fur.py`, coloured by the generated albedo, combed
+  downwards), the engine draws shells (`scripts/three/fur-shells.js`). A stag-wolf head whose fur the image-to-3D
+  model had carved into slabs read as a grey wolf in both. `avoid` keeps strands off the eyes and a bark collar
+  (regions of the board's front tile); moss reads best as very short, dense fibres (`length` 0.007).
+- **Worn edges**: `"edge_wear": {"color": [0.4, 0.3, 0.15], "amount": 0.85, "from": 0.62}` turns the ridges to bare
+  metal (a verdigris helmet with brass edges).
+- **A light inside**: `"inner": [r, g, b, watts]` at the plan's top level (a lantern). In the engine, which has no
+  shadows, the faces turned towards that light are darkened and tinted by it, and a glowing core fills the inside.
+- **The rim's colour**: `"accent": [r, g, b]` (default warm orange; a cool one for a grey wolf).
+- **Zones that must stay in a region**: `"where"` (gold only on a crown: by colour alone it took the moss in the
+  cracks of a marble bust).
+- **Chrome and silver** are rendered with `--reflect_env` (set by `first_render.py`): a light studio seen only in
+  reflections; in the black world they reflected black.
+
 ```bash
 P=trellis/.venv/bin/python; G=<skill>/scripts/generation
 $P $G/material_zones.py model.glb plan.json zones/
@@ -290,8 +307,8 @@ a minute; the engine still matched the hero still.
 
 - An emissive core in the concept (a glowing slit) did not survive in the generated texture: paint it (see above).
 - Leaf edges came out slightly irregular, and metal inlays a uniform gold.
-- Fur comes out as chunky sculpted plates rather than hair, and saturated details (moss) can come out neon in the
-  generated texture.
+- The image-to-3D model sculpts fur as chunky plates: grow fur on it (above); the shells in the engine look fuzzier
+  and less stranded than the curves in Cycles. Saturated details (moss) can come out neon in the texture.
 - An image-to-3D run can fail at the very end, in the UV unwrap of the export ("chart_ids must be non-negative"):
   run it again with another `--seed`.
 - The port's own export report flags its mesh as a "preview" tier: its simplifier is not the reference one, and it
