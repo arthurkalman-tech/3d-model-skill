@@ -78,28 +78,6 @@ def projected_mask(nt, proj, image):
     return out
 
 
-def auto_exposure(zdir, looks_path=None):
-    """Exposure in stops for the hero rig, from the zones' mean brightness (share of the texture times the
-    luminance of the look's colour, or of the texture's colour for an albedo look; metals count half): 0 for a dark
-    subject (the rig's own level, set on a near-black glossy mask), down to -2 for a pale one."""
-    looks = json.load(open(looks_path or os.path.join(HERE, 'looks.json')))
-    rep = json.load(open(os.path.join(zdir, 'zones.json')))
-    lum = lambda c: 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
-    L = 0.0
-    for z in rep['zones']:
-        if z.get('paint'):
-            continue
-        look = dict(looks.get(z.get('look', 'albedo'), looks['albedo']))
-        look.update({k: z[k] for k in ('base', 'value', 'metal') if k in z})
-        base = look.get('base', 'albedo')
-        col = base if isinstance(base, list) else [x * look.get('value', 1.0) for x in z.get('texture_colour', [0.5] * 3)]
-        L += z.get('share', 0) * lum(col) * (0.5 if look.get('metal') == 1 else 1.0)
-    # (measured, not derived: the black-and-gold mask, L 0.04, reads right at 0; the creature head, L 0.135, near -1.2;
-    # the porcelain-and-chrome bust, L 0.6, at -2. A log rule could not hold all three: a smooth step does.)
-    t = min(max((L - 0.045) / (0.2 - 0.045), 0.0), 1.0)
-    return round(-2.0 * t * t * (3 - 2 * t), 2)
-
-
 def apply(obj, zdir, height, looks_path=None):
     looks = json.load(open(looks_path or os.path.join(HERE, 'looks.json')))
     rep = json.load(open(os.path.join(zdir, 'zones.json')))

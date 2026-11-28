@@ -45,6 +45,9 @@ def main():
     ap.add_argument('--mlx-limit', default='16')
     ap.add_argument('--min-free', default='6')
     ap.add_argument('--size', type=int, default=1024)
+    ap.add_argument('--quantize', default='8', help='8 (measured), or 4 on a 16-32 GB machine')
+    ap.add_argument('--one-seed-per-run', action='store_true',
+                    help='one process per image: lower peak memory (8.6 GB instead of 11.8 GB at 1024, 8-bit)')
     a = ap.parse_args()
 
     b = json.load(open(a.brief))
@@ -56,15 +59,15 @@ def main():
     record = []
     for d in b['directions']:
         outs = [os.path.join(a.out, f'{d["key"]}-s{s}.png') for s in seeds]
-        todo = [s for s, o in zip(seeds, outs) if not os.path.exists(o)]
+        todo_all = [s for s, o in zip(seeds, outs) if not os.path.exists(o)]
         took = None
-        if todo:
+        for todo in ([[x] for x in todo_all] if a.one_seed_per_run else [todo_all] if todo_all else []):
             t0 = time.time()
             log = os.path.join(a.out, f'{d["key"]}.log')
             # mflux names the files <stem>_seed_<seed>.png when several seeds are given
             tmp = os.path.join(a.out, f'{d["key"]}-tmp.png')
             cmd = [os.path.join(HERE, 'system_guard.sh'), a.min_free, log, '--', py, os.path.join(HERE, 'mlx_guard.py'),
-                   a.mlx_limit, 'mflux-generate-flux2', '--model', 'flux2-klein-4b', '-q', '8',
+                   a.mlx_limit, 'mflux-generate-flux2', '--model', 'flux2-klein-4b', '-q', a.quantize,
                    '--prompt', d['prompt'] + suffix, '--width', str(a.size), '--height', str(a.size),
                    '--seed', *[str(s) for s in todo], '--output', tmp]
             r = subprocess.run(cmd, env=env)

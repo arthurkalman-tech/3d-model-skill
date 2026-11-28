@@ -4,7 +4,7 @@
     blender -b model.blend --python blender_hero_lookdev.py -- --out hero.png \
         --materials "Mask=obsidian,Inlay*=bronze" [--view front|three_quarter] [--size 1920x1080] [--samples 128] \
         [--frame 0.72] [--accent 1.0,0.55,0.25] [--inner 1.0,0.35,0.1,3.0] [--front -Y] [--exposure 0] \
-        [--key 12] [--fill 1.5] [--only key,strip-left,...] \
+        [--key 12] [--fill 1.5] [--only key,strip-left,...] [--match concept-rgba.png] [--alpha 1] \
         [--imperfections /path/Smudges,/path/Fingerprints]     (scanned breakup on glossy coats)
   A material can also be a scanned PBR set, box-mapped without UVs: --materials "Inlay*=pbr:/path/to/Metal048B".
 
@@ -372,12 +372,7 @@ if opts.get('plan'):                                   # (--plan zones_dir: a ge
     import zone_material
     for o in meshes:
         zone_material.apply(o, opts['plan'], H)
-    if 'exposure' not in argv_keys:
-        # the rig was tuned on a near-black glossy mask: a white bust or a pale creature burnt out at 0. Exposure from
-        # the zones' mean brightness (metals count half: they show the lights more than their colour); measured: the
-        # black-and-gold mask stays at 0, a porcelain-and-chrome bust lands near -2, which read best of 0, -1 and -2.
-        opts['exposure'] = str(zone_material.auto_exposure(opts['plan']))
-        print('EXPOSURE auto', opts['exposure'], flush=True)
+
 
 made = {}
 IMPERF = [f for f in opts.get('imperfections', '').split(',') if f]
@@ -537,6 +532,57 @@ sc.view_settings.look = 'None'
 sc.render.image_settings.file_format = 'PNG'
 sc.render.image_settings.color_mode = 'RGBA' if opts.get('alpha') else 'RGB'
 sc.render.image_settings.color_depth = '8'
+# ——— `--match concept-rgba.png`: exposure matched to the chosen concept. The rig was calibrated on a near-black glossy
+# mask: a bronze bell came out burnt at its default level and a fitted rule on the zones failed on it. Small previews
+# measure the subject's mean linear luminance inside its alpha against the concept's (inside its alpha too), and the
+# lights and reflection bands are scaled until they agree within 0.2 stop (emissive surfaces are not scaled, as in
+# the engine). The final exposure is printed: pass it with --exposure to other views so that they match.
+if opts.get('match'):
+    import numpy as _np
+    import os as _os
+    import tempfile as _tf
+
+    def _lum(path):
+        im = bpy.data.images.load(_os.path.abspath(path))
+        px = _np.array(im.pixels[:], _np.float32).reshape(-1, 4)
+        bpy.data.images.remove(im)
+        lin = _np.where(px[:, :3] <= 0.04045, px[:, :3] / 12.92, ((px[:, :3] + 0.055) / 1.055) ** 2.4)
+        lum = lin @ _np.array([0.2126, 0.7152, 0.0722], _np.float32)
+        m = px[:, 3] > 0.5
+        return float(lum[m].mean()) if m.any() else 0.0
+
+    def _scale(f):
+        for o in sc.objects:
+            if o.type == 'LIGHT':
+                o.data.energy *= f
+            elif o.name.startswith('band-'):
+                for m in o.data.materials:
+                    for n in m.node_tree.nodes:
+                        if n.type == 'EMISSION':
+                            n.inputs['Strength'].default_value *= f
+    target = _lum(opts['match'])
+    keep = (sc.render.resolution_x, sc.render.resolution_y, sc.cycles.samples, sc.render.film_transparent,
+            sc.render.image_settings.color_mode)
+    sc.render.resolution_x = sc.render.resolution_y = 320
+    sc.cycles.samples = 16
+    sc.render.film_transparent = True
+    sc.render.image_settings.color_mode = 'RGBA'
+    tmp = _os.path.join(_tf.gettempdir(), f'lookdev-match-{_os.getpid()}.png')
+    stops = float(opts['exposure'])
+    for _k in range(4):
+        sc.render.filepath = tmp
+        bpy.ops.render.render(write_still=True)
+        got = _lum(tmp)
+        step = max(-3.0, min(3.0, math.log2(max(target, 1e-4) / max(got, 1e-4))))
+        print(f'MATCH concept {target:.3f}, preview {got:.3f}, step {step:+.2f}', flush=True)
+        if abs(step) < 0.2:
+            break
+        _scale(2 ** step)
+        stops += step
+    sc.render.resolution_x, sc.render.resolution_y, sc.cycles.samples, sc.render.film_transparent, \
+        sc.render.image_settings.color_mode = keep
+    opts['exposure'] = f'{stops:.2f}'
+print('EXPOSURE', opts['exposure'], flush=True)
 sc.render.filepath = opts['out']
 bpy.ops.render.render(write_still=True)
 print('HERO', opts['out'], flush=True)

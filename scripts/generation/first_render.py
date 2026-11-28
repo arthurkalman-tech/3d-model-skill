@@ -133,23 +133,6 @@ def blender_file(t, blend, args, log=None):
     return r.stdout
 
 
-def subject_luminance(t, path, alpha=True):
-    """Mean linear luminance of the subject in an RGBA image, inside its alpha (a threshold on brightness took the
-    lookdev's near-black background for subject and drove the exposure the wrong way). Through Blender's image API."""
-    code = f'''
-import bpy, numpy as np
-im = bpy.data.images.load({json.dumps(os.path.abspath(path))})
-im.colorspace_settings.name = 'sRGB'
-px = np.array(im.pixels[:], np.float32).reshape(-1, 4)
-lin = np.where(px[:, :3] <= 0.04045, px[:, :3] / 12.92, ((px[:, :3] + 0.055) / 1.055) ** 2.4)   # (8-bit pixels stay sRGB-encoded)
-lum = 0.2126 * lin[:, 0] + 0.7152 * lin[:, 1] + 0.0722 * lin[:, 2]
-mask = px[:, 3] > 0.5
-print('SUBJECT_LUM', float(lum[mask].mean()) if mask.any() else 0.0)
-'''
-    out = blender(t, ['--python-expr', code])
-    return float(next(l.split()[-1] for l in out.splitlines() if l.startswith('SUBJECT_LUM')))
-
-
 def side_by_side(t, images, out, height=720):
     """A board of images side by side, through Blender's image API (no other dependency)."""
     code = f'''
@@ -300,33 +283,22 @@ def stage_material(a, t):
     blender(t, ['--python', os.path.join(HERE, 'blender_zone_board.py'), '--', glb, zdir, os.path.join(mdir, 'zone-board.png')]
             + (['--concept', cpath] if cpath else []), os.path.join(mdir, 'board.log'))
     blend = os.path.join(gdir, 'model.blend')
-    # exposure matched to the chosen concept: the hero rig was calibrated on a near-black glossy mask, and a lighter
-    # matter (a bronze bell, a porcelain bust) burnt out; no formula on the zones held for every subject. Two small
-    # previews measure the subject's mean linear luminance against the concept's (inside its alpha), in stops.
-    exp = 0.0
-    if a.exposure is not None:
-        exp = a.exposure
-    elif cpath:
-        rgba = os.path.join(gdir, 'concept-rgba.png')
-        target = subject_luminance(t, rgba)
-        for k in range(3):
-            prev = os.path.join(mdir, f'exposure-preview-{k}.png')
-            blender_file(t, blend, ['--python', os.path.join(SCRIPTS, 'blender_hero_lookdev.py'), '--', '--out', prev,
-                                    '--plan', zdir, '--view', 'three_quarter', '--size', '320x320', '--samples', '16',
-                                    '--frame', '0.8', '--exposure', str(exp), '--alpha', '1'], os.path.join(mdir, 'exposure.log'))
-            got = subject_luminance(t, prev)
-            step = math.log2(max(target, 1e-4) / max(got, 1e-4))
-            exp = round(max(-5.0, min(2.0, exp + step)), 2)
-            print(f'EXPOSURE concept {target:.3f}, preview {got:.3f}: {exp:+.2f} stops', flush=True)
-            if abs(step) < 0.2:
-                break
-    heroes = []
-    for v in ('front', 'three_quarter'):
+    # the first view matches its exposure to the chosen concept (blender_hero_lookdev.py --match); the second view
+    # reuses it, and the engine reads it from exposure.json
+    heroes, exp = [], a.exposure
+    rgba = os.path.join(gdir, 'concept-rgba.png')
+    for v in ('three_quarter', 'front'):
         out = os.path.join(mdir, f'hero-{v}.png')
-        blender_file(t, blend, ['--python', os.path.join(SCRIPTS, 'blender_hero_lookdev.py'), '--', '--out', out,
-                                '--plan', zdir, '--view', v, '--size', '1280x1280', '--samples', '128', '--frame', '0.8',
-                                '--exposure', str(exp)], os.path.join(mdir, f'hero-{v}.log'))
+        extra = ['--exposure', str(exp)] if exp is not None else (['--match', rgba] if os.path.exists(rgba) else [])
+        o = blender_file(t, blend, ['--python', os.path.join(SCRIPTS, 'blender_hero_lookdev.py'), '--', '--out', out,
+                                    '--plan', zdir, '--view', v, '--size', '1280x1280', '--samples', '128',
+                                    '--frame', '0.8'] + extra, os.path.join(mdir, f'hero-{v}.log'))
+        if exp is None:
+            exp = float(next(l.split()[-1] for l in o.splitlines() if l.startswith('EXPOSURE')))
+            print(f'EXPOSURE matched to the concept: {exp:+.2f} stops', flush=True)
         heroes.append(out)
+    heroes.reverse()
+    json.dump({'stops': exp}, open(os.path.join(zdir, 'exposure.json'), 'w'))
     board = os.path.join(work, 'first-render.png')
     side_by_side(t, ([cpath] if cpath else []) + heroes, board, 900)
     note(st, 'material', plan=plan, zones=zdir, heroes=heroes, exposure=exp, board=board)

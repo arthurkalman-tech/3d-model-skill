@@ -20,6 +20,9 @@
 - `concept_sheet.py`: the concept images of a brief, checked for image-to-3D, on one sheet.
 - `first_render.py`: the chain in one command per stage (new, choose, material, export, status), with the exposure of
   the hero stills matched to the chosen concept; tested end to end on a ritual bell.
+- Exposure: `blender_hero_lookdev.py --match concept-rgba.png` matches the hero still to the chosen concept (subject
+  luminance inside the alpha, in linear terms); the rule fitted on three models was removed after a bell disproved it.
+- `concept_sheet.py --quantize 4 --one-seed-per-run` for smaller machines (one seed per process peaks lower).
 - Life: `scripts/three/flex.js` (regions that bend: petals, pendants, a jaw), `blender_split_parts.py`,
   `blender_head_turn.py` (a generated bust turns its head on automatic weights, no retopology needed).
 

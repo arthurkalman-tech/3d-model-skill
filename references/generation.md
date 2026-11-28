@@ -66,13 +66,18 @@ Show each download before it happens (link, author, licence, size). What the pro
 | DINOv3 ViT-L/16 (Meta), in the bundle, needed | DINOv3 License (read in full, version of 19 August 2025) | free to use, copy, modify and redistribute, commercial use not excluded; conditions: redistribute only with a copy of the agreement, comply with law and trade controls, no military, weapons, nuclear or espionage use, no reverse engineering of its components, acknowledge it in research publications; California law |
 | RMBG-2.0 (BRIA), in the bundle, avoidable | **CC BY-NC 4.0, non-commercial** | only used for images without an alpha channel. Give an RGBA image (`concept_alpha.py`) and leave out `--rmbg-root`; to be sure it is never used, download the bundle without it (`--exclude "rmbg/*"`) |
 
+Tested: with the `rmbg/` folder absent from the weights root, `validate` reports `ready=True` and an RGBA concept
+went through the whole image-to-3D run (3 min 54, peak 3.3 GB).
+
 The bundle (about 11 GB, not gated) says that its complete use is non-commercial because of RMBG-2.0. Without the
 RMBG files and with RGBA inputs, what remains is MIT (TRELLIS.2, mlx-spatial) and the DINOv3 License. That is a
 reading of the licence texts, not legal advice: for commercial work, have it checked.
 
 A public skill or repository must not redistribute the weights: each user downloads them.
 
-Excluded, checked in November 2026:
+Excluded, from a research pass in November 2026 (licences of Hunyuan3D and the FLUX.2 models read on their pages; the
+others from summaries of their repositories and model pages, where a repository and its model page sometimes
+disagreed: check a model's own licence text before relying on this list either way):
 
 - **Not licensed in the EU, the UK or South Korea** (Tencent licence: "does not apply" there): Hunyuan3D 2.0, 2.1,
   Omni and Part, Hunyuan3D-Paint, HY-Motion 1.0 (text to motion), BPT (its repository carries the same licence,
@@ -120,8 +125,9 @@ silicon path was run in the project):
   NVIDIA GPU with at least 24 GB of memory and installs with its own `setup.sh` (CUDA). FLUX.2 klein 4B runs
   through Hugging Face diffusers or ComfyUI. GPU memory is separate from system memory there: running out raises
   an error instead of freezing the machine, but keep one generation at a time.
-- **Apple silicon with 16 to 32 GB**: stay at the 512 pipeline, a 1024 texture and 4-bit image generation (`-q 4`),
-  lower `mlx_guard.py`'s limit to about half the memory, and close other heavy applications.
+- **Apple silicon with 16 to 32 GB**: stay at the 512 pipeline and a 1024 texture, generate concepts one seed per
+  process, in 4-bit (`concept_sheet.py --quantize 4`), lower `mlx_guard.py`'s limit to about half the memory (it
+  ends a run that passes it), and close other heavy applications. Not run on such a machine.
 - **No suitable GPU**: no local generation. Use concept art from the user, or the scripted path. A hosted service
   is a cost and sends the brief outside: only with the user's explicit agreement.
 - **Hunyuan3D** was not used: its licence does not apply in the EU, the UK or South Korea. Check each model's
@@ -153,7 +159,9 @@ $G/system_guard.sh 6 run.log -- trellis/.venv/bin/python $G/mlx_guard.py 16 mlx-
 - One generation at a time. Ask the user before a heavy run, and say what is running.
 - Measured with these settings on an M5 Pro, 48 GB: image to 3D at 512 in 1 min 56 to 3 min 45 for hard objects,
   MLX peak 5.8 GB, about half of it in the export; 16 to 23 min for a furry creature head; text to image at
-  1024 x 1024 in about 14 s, peak 8.1 to 8.6 GB; an image edit at 1024, peak about 10 GB. The `1024_cascade` pipeline with a 2048 texture
+  1024 x 1024 in about 14 s, peak 8.1 to 8.6 GB with one seed per process and 11.8 GB with two seeds in one process
+  (`concept_sheet.py` does the latter: pass `--one-seed-per-run` on a smaller machine); an image edit at 1024, peak
+  about 10 GB. The `1024_cascade` pipeline with a 2048 texture
   took 6 min on a simple image and overflowed on a busy one: keep it for simple, isolated subjects.
 - The input image must show the subject alone on a plain background. Background removal did not isolate a subject
   from a busy background, and the whole picture became "the object". `concept_alpha.py` refuses such an image (the
@@ -207,9 +215,10 @@ The generated texture is a good map of where each material is, and a poor materi
 out as silver plastic, the bronze washed out. So the material is rebuilt, zone by zone, from a short material plan:
 
 1. **Write the plan** when the concept is chosen: 2 to 5 materials, each with a look from `scripts/generation/looks.json`
-   (obsidian, gold, bronze, copper, silver, steel, porcelain, enamel, lacquer, marble, stone, jade, skin, wet-skin, fur,
-   moss, bone, wood, cloth, glass, emission, or `albedo` to keep the generated texture) and its colour as it appears
-   in the concept (`hint`, eyeballed). A zone may override any number of its look (`rough`, `coat`, `emission`...).
+   (obsidian, gold, bronze, bronze-patina, copper, silver, steel, chrome, porcelain, enamel, lacquer, marble, stone,
+   jade, skin, wet-skin, fur, moss, bone, wood, cloth, glass, emission, or `albedo` to keep the generated texture)
+   and its colour as it appears in the concept (`hint`, eyeballed). Rendered in the project so far: obsidian, gold,
+   porcelain, chrome, silver, bronze-patina, jade, fur, bone, moss, wood, emission; the others are starting values. A zone may override any number of its look (`rough`, `coat`, `emission`...).
 2. **Find the zones** in the generated texture: `material_zones.py model.glb plan.json zones/`. It seeds a k-means
    with the hints and weighs hue over lightness (the texture carries baked light: a black glossy surface comes out
    in dark and light greys; with plain colour distances the light greys took the gold zone). The texture's metal map
@@ -222,8 +231,11 @@ out as silver plastic, the bronze washed out. So the material is rebuilt, zone b
    `soft` fades it from the centre to the edge; an emission look with `emission_hot` then ramps from a deep colour at
    the rim to a hot one at the centre. The projection is evaluated in the shader, sharp at any resolution (baked into
    the 1024 texture, a thin slit came out in steps).
-5. **Light it**: `blender_hero_lookdev.py --plan zones/`, the usual recipe. For the engine, bake the cavity term
-   (`blender_bake_cavity.py`) and build the same material with `scripts/three/zone-material.js`.
+5. **Light it**: `blender_hero_lookdev.py --plan zones/ --match concept-rgba.png`, the usual recipe with its exposure
+   matched to the concept (the rig was calibrated on a near-black glossy mask: a bronze bell burnt out at its
+   default level). It prints `EXPOSURE`: give that value with `--exposure` to the other views, and to the engine
+   (`exposure.json`). For the engine, bake the cavity term (`blender_bake_surface.py`) and build the same material
+   with `scripts/three/zone-material.js`.
 
 ```bash
 P=trellis/.venv/bin/python; G=<skill>/scripts/generation
@@ -231,7 +243,7 @@ $P $G/material_zones.py model.glb plan.json zones/
 blender -b --factory-startup --python $G/blender_paint_zone.py -- model.glb plan.json zones/     # if a zone is painted
 blender -b --factory-startup --python $G/blender_zone_board.py -- model.glb zones/ board.png --concept concept.png
 blender -b model.blend --python <skill>/scripts/blender_hero_lookdev.py -- --out hero.png --plan zones/ \
-    --view front --size 1920x1080 --samples 128 --frame 0.8
+    --match concept-rgba.png --view front --size 1920x1080 --samples 128 --frame 0.8
 ```
 
 The quicker `--remap 1` (warm saturated pixels to metal, the rest to obsidian) remains for black-and-gold objects;
@@ -287,8 +299,10 @@ a minute; the engine still matched the hero still.
   render, and need clean-up before anything deforms them.
 - The generated textures are 1024: fine wear (scratches, chips) seen in a concept is lost, and a material can come out
   duller than the concept (a jade handle came out grey-green; the zone hints are snapped to the texture's hue).
-- In the engine (three.js r187), three generated models with their zones cost 0.2 to 0.3 ms a frame at 1080p on an
-  M5 Pro. Not yet tested: Windows and Linux, a rigged model in the engine.
+- In the engine (three.js r187, headless Chrome, 1080p, pixel ratio 1, M5 Pro), 60 frames per second held with 40
+  copies of a generated mask (7.7 million triangles, its zone material and five area lights): one copy costs well
+  under half a millisecond. Not measured at the screen's real pixel ratio in a visible window, nor on Windows, Linux
+  or a smaller GPU. A rigged model was not taken to the engine.
 
 ## Lessons
 
