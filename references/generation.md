@@ -254,6 +254,19 @@ the silhouettes matched poorly (0.81, 0.82). What held: `"detect": true` (the ir
 texture, near the camera's guess: a wolf) or `"tile"` on the zone board's front or side tile, read on a clay view
 (a dragon-turtle, a fish). Fur keeps away from the eyes. The concept's eyes are left out of the projection.
 
+Second round, after the owner's « c'est loin d'être parfait »:
+- **Sharp eyes**: the concept's eye is some 40 pixels wide, so its crop read blurred. An image edit of a crop of it
+  (`mflux-generate-flux2-edit`, « the same image, sharper », with the species' eye described: a first wolf edit
+  grew a white sclera, a fish's a brown iris) and the concept's own colours put back (the edit's detail on the
+  crop's blurred colours, in Lab) give a sharp texture; `"sharp": {"image", "centre", "half"}` per eye, `"flip"`
+  for the far eye of a three-quarter concept.
+- **Placement**: `"tile"` combined with `"detect"`: the iris's hue searched in the model's own texture near the
+  tile point. A ray from the front tile hit a dragon-turtle's brow and the dome sat below its socket, leaving the
+  generated eye as a ghost beside it; detected, the two eyes came out symmetric and in their sockets.
+- A dome placed from a tile is not foreshortened (dividing by the view angle made a fish's eye oval). Eyelids as
+  geometry were tried (a broad textured ring, a thin dark rim): they read as crescents or not at all; off.
+- Fur grows up to the eye with short strands at its edge (kept away, it left a bald ring).
+
 What else a plan can carry, each tested on the bench of six first renders:
 
 - **Real fur**: `"fur": {"length": 0.03, "density": 120000, "comb": 0.65, "saturation": 0.45, "avoid": [...],

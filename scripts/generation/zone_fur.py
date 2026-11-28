@@ -73,16 +73,22 @@ def grow(obj, zdir, zone, height, albedo_image=None, seed=0):
     for bx in fur.get('avoid', []):
         keep &= ~inbox(bx)
     ej = os.path.join(os.path.abspath(zdir), 'eyes.json')
-    if os.path.exists(ej):                          # (no strands over the eyes: they hid a wolf's eye)
+    eye_short = np.ones(len(cen))
+    if os.path.exists(ej):
+        # no strands on the eye, and short ones right around it: kept 2 radii away, the fur left a bald pale ring
+        # around a wolf's eye; grown over it, it hid the eye
         for e in json.load(open(ej))['eyes']:
             ec = np.array(e['centre'])
-            keep &= np.linalg.norm(cen - ec, axis=1) > 2.0 * max(e['rx'], e['ry'])
+            r_e = max(e['rx'], e['ry'])
+            d_e = np.linalg.norm(cen - ec, axis=1)
+            keep &= d_e > 1.05 * r_e
+            eye_short = np.minimum(eye_short, np.clip((d_e - 1.05 * r_e) / (1.6 * r_e), 0.12, 1.0))
     area = np.where(keep, area, 0.0)
     total = area.sum()
     n = int(min(fur.get('max', 400000), fur.get('density', 250000) * total / height ** 2))
     if n < 10:
         return None
-    lscale = np.ones(len(area))
+    lscale = eye_short.copy()
     for bx, f in fur.get('short', []):
         lscale = np.where(inbox(bx), np.minimum(lscale, f), lscale)
     pick = rng.choice(len(area), size=n, p=area / total)

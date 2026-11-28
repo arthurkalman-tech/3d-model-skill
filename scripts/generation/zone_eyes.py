@@ -147,6 +147,56 @@ def _material_texture(e, zdir):
     return m
 
 
+def lid_geometry(e, rings=8, segs=64):
+    """The eyelid: a thin rounded rim hugging the eye, from radius 0.93 to 1.13 of the eye (0.86 on top: the upper
+    lid hoods it a little), standing `lid` x its radius above the dome at its crest (more on top). A broad ring out
+    to 1.42, textured with the concept's surroundings, read as dark crescents and a pasted patch on a furred wolf.
+    Returns vertices (x, y, z in the eye's frame), eye_uv and faces."""
+    verts, uvs, faces = [], [], []
+    b, lidk = e['bulge'], e.get('lid', 0.3)
+    r0 = max(e['rx'], e['ry'])
+    dome = lambda r: b * (1 - min(r, 1.15) ** 2 / 1.3225)
+    for i in range(rings + 1):
+        t = i / rings
+        for j in range(segs):
+            a = 2 * math.pi * j / segs
+            top = max(0.0, math.sin(a))
+            rin = 0.93 - 0.07 * top
+            rr = rin + (1.13 - rin) * t
+            x, y = rr * math.cos(a), rr * math.sin(a)
+            z = dome(rr) + 0.01 * r0 + lidk * r0 * (0.35 + 0.65 * top) * math.sin(math.pi * t) ** 0.7
+            verts.append((x * e['rx'], y * e['ry'], z))
+            uvs.append((rr * math.cos(a), rr * math.sin(a), 0))
+            if i:
+                a0, a1 = (i - 1) * segs + j, (i - 1) * segs + (j + 1) % segs
+                b0, b1 = i * segs + j, i * segs + (j + 1) % segs
+                faces.append((a0, a1, b1, b0))
+    return verts, uvs, faces
+
+
+def _lid(e, k, zdir):
+    verts, uvs, faces = lid_geometry(e)
+    me = bpy.data.meshes.new(f'lid-{k}')
+    me.from_pydata(verts, [], faces)
+    for p in me.polygons:
+        p.use_smooth = True
+    ob = bpy.data.objects.new(f'lid-{k}', me)
+    bpy.context.scene.collection.objects.link(ob)
+    u, v, n = Vector(e['u']), Vector(e['v']), Vector(e['look'])
+    M = Matrix((u, v, n)).transposed().to_4x4()
+    M.translation = Vector(e['centre'])
+    ob.matrix_world = M
+    m = bpy.data.materials.new('lid')
+    m.use_nodes = True
+    b = m.node_tree.nodes['Principled BSDF']
+    b.inputs['Base Color'].default_value = (*e.get('lid_colour', [0.012, 0.010, 0.009]), 1)
+    b.inputs['Roughness'].default_value = 0.45
+    b.inputs['Coat Weight'].default_value = 0.5          # (a moist lid edge)
+    b.inputs['Coat Roughness'].default_value = 0.1
+    me.materials.append(m)
+    return ob
+
+
 def build(zdir, height, catchlight=True):
     path = os.path.join(zdir, 'eyes.json')
     if not os.path.exists(path):
@@ -173,6 +223,12 @@ def build(zdir, height, catchlight=True):
         at.data.foreach_set('vector', [c for uv in uvs for c in uv])
         for p in me.polygons:
             p.use_smooth = True
+        if e.get('texture') and e.get('lid', 0) > 0:
+            # (off by default: a broad textured ring read as dark crescents and a pasted patch on a furred wolf, a
+            # thin rim did not show; the concept's own eyelid line, in the texture, read best)
+            lid = _lid(e, k, zdir)
+            if lid is not None:
+                objs.append(lid)
         ob = bpy.data.objects.new(f'eye-{k}', me)
         bpy.context.scene.collection.objects.link(ob)
         u, v, n = Vector(e['u']), Vector(e['v']), Vector(e['look'])

@@ -134,11 +134,28 @@ def crop(e, k):
         return None
     cx, cy = e['px']
     rx, ry = float(e.get('rx', 10)) * 1.15, float(e.get('ry', e.get('rx', 10))) * 1.15
-    N = 256
+    N = 512
     yy, xx = np.mgrid[0:N, 0:N]
-    sx = np.clip((cx + (xx / (N - 1) * 2 - 1) * rx).astype(int), 0, CW - 1)
-    sy = np.clip((cy - (yy / (N - 1) * 2 - 1) * ry).astype(int), 0, CH - 1)     # (row 0 of the crop: the bottom)
-    tile = cpx[sy, sx].copy()
+    gx = cx + (xx / (N - 1) * 2 - 1) * rx                                   # concept pixel coordinates
+    gy = cy - (yy / (N - 1) * 2 - 1) * ry                                   # (row 0 of the crop: the bottom)
+    src, SW, SH, ox, oy, k_ = cpx, CW, CH, 0.0, 0.0, 1.0
+    sh = e.get('sharp')
+    if sh:
+        # a sharp version of the concept's eye (an image edit of a crop of it, its colours put back from the concept):
+        # the concept's eye is some 40 pixels wide, a texture cropped from it read blurred on screen
+        simg = bpy.data.images.load(os.path.abspath(sh['image']))
+        SW, SH = simg.size
+        src = np.array(simg.pixels[:], np.float32).reshape(SH, SW, 4)[::-1]
+        hx = float(sh['half'])
+        ox, oy, k_ = sh['centre'][0] - hx, sh['centre'][1] - hx, SW / (2 * hx)
+        if sh.get('flip'):
+            # (the far eye of a three-quarter concept is barely seen: it reuses the near eye's sharp image, mirrored)
+            gx = 2 * cx - gx
+            gx = gx - cx + sh['centre'][0]
+            gy = gy - cy + sh['centre'][1]
+    sx = np.clip(((gx - ox) * k_).astype(int), 0, SW - 1)
+    sy = np.clip(((gy - oy) * k_).astype(int), 0, SH - 1)
+    tile = src[sy, sx].copy()
     tile[..., 3] = 1
     img = bpy.data.images.new(f'eye-tex-{k}', N, N)
     img.pixels[:] = tile.ravel()
@@ -147,6 +164,17 @@ def crop(e, k):
     img.file_format = 'PNG'
     img.save()
     return os.path.basename(path)
+
+
+def tile_hit(e):
+    tu, tv = e['tile']
+    SB_ = 2.1 * R
+    if e.get('view') == 'side':
+        o, rd = Vector((C.x + 4 * R, C.y + (tu - 0.5) * SB_, C.z + (0.5 - tv) * SB_)), Vector((-1, 0, 0))
+    else:
+        o, rd = Vector((C.x + (tu - 0.5) * SB_, C.y - 4 * R, C.z + (0.5 - tv) * SB_)), Vector((0, 1, 0))
+    hit = bvh.ray_cast(o, rd)[0]
+    return None if hit is None else list(hit)
 
 
 def cast(e):
@@ -188,10 +216,10 @@ def detect(plan):
     near = float(plan.get('near', 0.08)) * float(np.linalg.norm(bhi - blo))
     guesses = []
     for e in plan['eyes']:
-        g = cast(e)
+        g = tile_hit(e) if 'tile' in e else cast(e)
         if g is not None:
             guesses.append(np.array(g))
-            if plan.get('mirror_guess', True):
+            if plan.get('mirror_guess', True) and 'tile' not in e:
                 guesses.append(np.array([2 * C.x - g[0], g[1], g[2]]))
     if guesses:
         dmin = np.min([np.linalg.norm(pts - g, axis=1) for g in guesses], axis=0)
@@ -239,7 +267,7 @@ if plan.get('detect'):
     print(f'DETECT {len(found)} eye(s) in the model\'s own texture', flush=True)
     guesses = []
     for e in plan['eyes']:
-        g = cast(e)
+        g = tile_hit(e) if 'tile' in e else cast(e)
         guesses.append((e, None if g is None else Vector(g)))
     for k, (c, r) in enumerate(found):
         e, best = plan['eyes'][0], 1e9
@@ -261,14 +289,16 @@ if plan.get('detect'):
         t = math.radians(float(e.get('tilt', 0)))
         u, v = u * math.cos(t) + v * math.sin(t), v * math.cos(t) - u * math.sin(t)
         asp = float(e.get('ry', 1)) / float(e.get('rx', 1)) if 'rx' in e else 1.0
-        rx = r * float(plan.get('scale', 1.25))
+        rx = float(e['r_tile']) * 2.1 * R if 'r_tile' in e else r * float(plan.get('scale', 1.25))
         ry = rx * min(1.0, asp * 1.1)
         rr = max(rx, ry)
         eyes.append({'centre': list(hitp + look * (lift - bulge * 0.5) * rr), 'look': list(look), 'u': list(u),
                      'v': list(v), 'rx': rx, 'ry': ry, 'bulge': bulge * rr,
                      'iris': e.get('iris') or iris_colour(e['px'][0], e['px'][1], e.get('rx', 10), e.get('ry', e.get('rx', 10))),
                      'pupil': e.get('pupil', 'round'), 'pupil_size': float(e.get('pupil_size', 0.38)),
-                     'texture': crop(e, len(eyes))})
+                     'texture': crop(e, len(eyes)), 'surface': (-(lift - bulge * 0.5)) * rr,
+                     'lid': float(e.get('lid', plan.get('lid', 0.0))), 'glow': float(e.get('glow', 0.25)),
+                     'lid_colour': e.get('lid_colour', plan.get('lid_colour', [0.012, 0.010, 0.009]))})
         print(f'EYE (texture) at {tuple(round(x, 3) for x in hitp)}, radius {rr:.4f}', flush=True)
 SB = 2.1 * R                                          # the zone board's front tile: orthographic, this wide
 for e in ([] if plan.get('detect') else plan['eyes']):
@@ -304,7 +334,8 @@ for e in ([] if plan.get('detect') else plan['eyes']):
     v = look.cross(u)
     u, v = u * math.cos(t) + v * math.sin(t), v * math.cos(t) - u * math.sin(t)
     if 'tile' in e:
-        rx = float(e.get('r_tile', 0.012)) * SB / max(0.45, abs(look.dot(ray)))
+        # (measured on the view it is placed from: no foreshortening to undo; dividing by it made a fish's eye oval)
+        rx = float(e.get('r_tile', 0.012)) * SB
         ry = rx * float(e.get('ry', 1)) / float(e.get('rx', 1))
     else:
         rx = float(e.get('rx', 10)) * per_px / max(0.45, abs(look.dot(view)))   # (undo the side view's foreshortening)
@@ -314,7 +345,9 @@ for e in ([] if plan.get('detect') else plan['eyes']):
     eyes.append({'centre': list(centre), 'look': list(look), 'u': list(u), 'v': list(v), 'rx': rx, 'ry': ry,
                  'bulge': bulge * r, 'iris': e.get('iris') or iris_colour(cx, cy, e.get('rx', 10), e.get('ry', e.get('rx', 10))),
                  'pupil': e.get('pupil', 'round'), 'pupil_size': float(e.get('pupil_size', 0.38)),
-                 'texture': crop(e, len(eyes))})
+                 'texture': crop(e, len(eyes)), 'surface': (-(lift - bulge * 0.5)) * r,
+                 'lid': float(e.get('lid', plan.get('lid', 0.0))), 'glow': float(e.get('glow', 0.25)),
+                 'lid_colour': e.get('lid_colour', plan.get('lid_colour', [0.012, 0.010, 0.009]))})
     print(f'EYE at {tuple(round(x, 3) for x in hit)}, radius {r:.4f}, iris {eyes[-1]["iris"]}', flush=True)
 if plan.get('mirror'):
     for e in list(eyes):
