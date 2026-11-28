@@ -18,6 +18,10 @@
 - `scripts/three/zone-material.js`: the same zones and looks as a TSL node material for three.js r187, with
   `blender_bake_surface.py` for the cavity and position maps.
 - `concept_sheet.py`: the concept images of a brief, checked for image-to-3D, on one sheet.
+- `first_render.py`: the chain in one command per stage (new, choose, material, export, status), with the exposure of
+  the hero stills matched to the chosen concept; tested end to end on a ritual bell.
+- Life: `scripts/three/flex.js` (regions that bend: petals, pendants, a jaw), `blender_split_parts.py`,
+  `blender_head_turn.py` (a generated bust turns its head on automatic weights, no retopology needed).
 
 ## 0.4.0 - 2026-11-27
 

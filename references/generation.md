@@ -237,6 +237,43 @@ blender -b model.blend --python <skill>/scripts/blender_hero_lookdev.py -- --out
 The quicker `--remap 1` (warm saturated pixels to metal, the rest to obsidian) remains for black-and-gold objects;
 it is what the first asset at the level used, and it lost the core.
 
+## One command per stage: `first_render.py`
+
+`scripts/generation/first_render.py` runs the chain and stops at the two gates where the user decides:
+
+```bash
+python3 $G/first_render.py new      work/bell --brief brief.json     # concepts and their checks -> gate A
+python3 $G/first_render.py choose   work/bell A-s7 [--edit "the gem in red"] [--seed 11]   # cut, 3D, clay -> gate B
+python3 $G/first_render.py material work/bell --plan plan.json       # zones, board, hero stills: the first render
+python3 $G/first_render.py export   work/bell --to public/models/bell [--flex flex.json]
+```
+
+Tools are found in `~/.config/3d-model-skill/tools.json` (paths to the image and 3D environments and to Blender).
+One heavy run at a time on the machine (a lock folder), and only with 20 GB available. Image to 3D retries with
+another seed on the known export failure. The hero stills' exposure is matched to the chosen concept: two or three
+small previews, the subject's mean linear luminance inside its alpha against the concept's (the rig was calibrated
+on a near-black glossy mask: a bronze bell came out burnt at its default level, and no rule on the zones held for
+every subject). Measured on a ritual bell, end to end: concepts 21 s, image to 3D 3 min 39, material and stills about
+a minute; the engine still matched the hero still.
+
+## Life: moving parts without cutting, and a head that turns
+
+- **The separate pieces of a generated mesh are not parts.** After welding its UV seams, the leaf mask had 53
+  pieces: the separate leaves turned out to be ragged back layers, which an opening only shows as scraps
+  (`blender_split_parts.py` finds them, with pivots, if a model does have real ones).
+- **Bend instead of cut**: `scripts/three/flex.js` turns regions of the surface in the vertex shader, each drawn as a
+  polygon on the zone board's front or side tile, with a hinge and a ramp of weights from the hinge to the tip: petals
+  that open on the beat, pendants that swing, a jaw seen from the side. Nothing tears; the surface stretches at the
+  hinge, invisible up to about 15 degrees. A jaw opens on what the model has inside: a generated muzzle has no
+  modelled mouth cavity.
+- **A bust that turns its head**: `blender_head_turn.py` places a neck and a head bone from the mesh's own width
+  profile (the neck is the narrowest slice), and Blender's automatic (bone-heat) weights worked on the raw generated
+  mesh: a 40-degree turn, 30 consecutive frames, no tear. Its separate pieces (an eyebrow wire, an ear stud) had no
+  weight and stayed behind until they took their nearest neighbour's. QuadriFlow retopology was refused in headless
+  Blender (cancelled at once on the raw mesh and after a voxel remesh): a turning head did not need it.
+- Not tested: a body that acts (text-to-motion models are CUDA-only, trained on non-commercial data, or excluded in
+  the EU), facial expressions, cloth.
+
 ## What is still weak
 
 - An emissive core in the concept (a glowing slit) did not survive in the generated texture: paint it (see above).
@@ -248,7 +285,10 @@ it is what the first asset at the level used, and it lost the core.
 - The port's own export report flags its mesh as a "preview" tier: its simplifier is not the reference one, and it
   reports topology gaps. Expect small holes and non-manifold spots; the meshes are fine for rigid objects seen in a
   render, and need clean-up before anything deforms them.
-- Not yet tested: the generated mesh in the real-time engine, its cost, animation, Windows and Linux.
+- The generated textures are 1024: fine wear (scratches, chips) seen in a concept is lost, and a material can come out
+  duller than the concept (a jade handle came out grey-green; the zone hints are snapped to the texture's hue).
+- In the engine (three.js r187), three generated models with their zones cost 0.2 to 0.3 ms a frame at 1080p on an
+  M5 Pro. Not yet tested: Windows and Linux, a rigged model in the engine.
 
 ## Lessons
 

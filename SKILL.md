@@ -299,6 +299,10 @@ Python 3.8+ and ffmpeg, and were tested against synthetic clips with known answe
 | `scripts/surface_lines.py` | The lines of a form (crease, ridge, convex edge, fold) read on a depth map, fitted smooth and laid on the surface, as stroke paths |
 | `scripts/example_lower_face_plan.py` | Worked example: lines of a lower face to a stroke plan, in a sculptor's order; the pattern to adapt for another zone |
 | `scripts/generation/mlx_guard.py` | Runs an MLX tool (image or 3D generation) and ends it when MLX memory passes a cap |
+| `scripts/generation/first_render.py` | The generation chain, one command per stage, stopping at the two gates (concept, clay); state, lock, retries |
+| `scripts/generation/material_zones.py` | Finds a material plan's zones in a generated texture; `blender_zone_board.py`, `blender_paint_zone.py` show and complete them |
+| `scripts/three/zone-material.js`, `scripts/three/flex.js` | The zones as a TSL material in three.js r187; regions that bend (petals, pendants, a jaw) without cutting |
+| `scripts/generation/blender_head_turn.py` | Neck and head bones on a generated bust, weights, a turn in clay frames |
 | `scripts/generation/concept_alpha.py` | Cuts a concept on black into RGBA for image-to-3D (no background-removal model) and refuses a busy background or a cropped subject |
 | `scripts/generation/system_guard.sh` | Kills a command when the memory available to the whole system falls under a threshold |
 | `scripts/generation/blender_import_glb.py` | Imports a generated GLB into a .blend for clay views and the hero still |
