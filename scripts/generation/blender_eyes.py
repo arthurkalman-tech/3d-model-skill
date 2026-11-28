@@ -1,0 +1,329 @@
+"""Real eyes on a generated model: placed from the concept image, a wet cornea, an iris with its pupil.
+
+    blender -b --factory-startup --python blender_eyes.py -- model.glb concept-rgba.png zones_dir/ eyes-plan.json
+
+An image-to-3D model leaves the eyes as a dull, dark or smeared patch of its texture: no cornea, no catchlight,
+the iris lost. The eyes are the focal point of a creature or a face, so they are rebuilt.
+
+eyes-plan.json (pixel coordinates in the 1024 concept, read on the concept itself):
+
+    {"eyes": [{"px": [495, 453], "rx": 19, "ry": 11, "tilt": -8, "pupil": "round", "pupil_size": 0.38},
+              {"px": [332, 456], "rx": 9, "ry": 9}],
+     "mirror": false,           (true: add the mirror of each eye across the model's left-right plane, for an eye
+                                 hidden in a three-quarter concept)
+     "bulge": 0.35, "lift": 0.12}
+
+- `"detect": true, "count": 2`: the eyes are found in the model's own texture (texels of the iris's hue, sampled
+  in the concept at the first eye's `px`, grouped in 3D; needs `position.png` and `bbox.json` from
+  `blender_bake_surface.py`). Preferred: casting from the concept's camera put an eye beside the model's own eye
+  socket when the silhouettes matched at only 0.81.
+- `"tile": [u, v], "r_tile": 0.012`: the eye is placed on the zone board's front tile (read the sockets on a clay
+  front view), exact; the concept's `px` then only gives its texture.
+- Otherwise each eye is cast from the concept's camera (`camera.json` from `blender_concept_camera.py`, which this script
+  needs: run it first) onto the model: the hit point and its normal place a dome (a paraboloid cap, `bulge` x its
+  radius high, lifted by `lift` x its radius so that it sits on the surface).
+- The iris colour is sampled in the concept (inside the eye, without the pupil's dark pixels and the catchlight's
+  bright ones), unless the plan gives "iris": [r, g, b] (linear).
+- Writes `zones_dir/eyes.json`: per eye its centre, axes, radii, iris colour and pupil (Blender coordinates).
+  `blender_hero_lookdev.py --plan` and `scripts/three/eyes.js` build the same eyes from it.
+"""
+import json
+import math
+import os
+import sys
+
+import bpy
+import numpy as np
+from mathutils import Vector
+from mathutils.bvhtree import BVHTree
+
+argv = sys.argv[sys.argv.index('--') + 1:]
+glb, concept, zdir, plan_path = argv[:4]
+plan = json.load(open(plan_path))
+cam_info = json.load(open(os.path.join(zdir, 'camera.json')))
+bpy.ops.wm.read_factory_settings(use_empty=True)
+bpy.ops.import_scene.gltf(filepath=glb)
+ms = [o for o in bpy.context.scene.objects if o.type == 'MESH']
+bpy.ops.object.select_all(action='DESELECT')
+for o in ms:
+    o.select_set(True)
+bpy.context.view_layer.objects.active = ms[0]
+if len(ms) > 1:
+    bpy.ops.object.join()
+obj = bpy.context.view_layer.objects.active
+lo = Vector((1e9,) * 3)
+hi = -lo
+for c in obj.bound_box:
+    p = obj.matrix_world @ Vector(c)
+    lo, hi = Vector(map(min, lo, p)), Vector(map(max, hi, p))
+C, R = (lo + hi) / 2, (hi - lo).length / 2
+
+# ——— the concept's camera, rebuilt exactly as blender_concept_camera.py renders it
+sc = bpy.context.scene
+sc.render.engine = 'BLENDER_WORKBENCH'
+sc.display.shading.light = 'FLAT'
+sc.render.film_transparent = True
+sc.render.image_settings.color_mode = 'RGBA'
+sc.render.resolution_x = sc.render.resolution_y = 320
+cam = bpy.data.objects.new('cam', bpy.data.cameras.new('cam'))
+sc.collection.objects.link(cam)
+sc.camera = cam
+cam.data.type = 'ORTHO'
+cam.data.ortho_scale = 2.2 * R
+yaw, pitch = math.radians(cam_info['yaw']), math.radians(cam_info['pitch'])
+d = Vector((math.sin(yaw) * math.cos(pitch), -math.cos(yaw) * math.cos(pitch), math.sin(pitch)))
+cam.location = C + d * 4 * R
+cam.rotation_euler = (C - cam.location).to_track_quat('-Z', 'Y').to_euler()
+tmp = os.path.join(os.path.abspath(zdir), '_eyes_sil.png')
+sc.render.filepath = tmp
+bpy.ops.render.render(write_still=True)
+im = bpy.data.images.load(tmp)
+sil = np.array(im.pixels[:], np.float32).reshape(320, 320, 4)[::-1, :, 3] > 0.5
+os.remove(tmp)
+ys, xs = np.nonzero(sil)
+mx0, my0, mx1, my1 = xs.min(), ys.min(), xs.max(), ys.max()
+sm = max(mx1 - mx0, my1 - my0) + 1
+omx, omy = mx0 - (sm - (mx1 - mx0 + 1)) // 2, my0 - (sm - (my1 - my0 + 1)) // 2
+x0, y0, x1, y1 = cam_info['concept_bbox']
+sconc = max(x1 - x0, y1 - y0) + 1
+ocx, ocy = x0 - (sconc - (x1 - x0 + 1)) // 2, y0 - (sconc - (y1 - y0 + 1)) // 2
+osc = cam.data.ortho_scale
+per_px = osc / 320 * sm / sconc                       # world units per concept pixel
+view = (C - cam.location).normalized()
+cam_right = cam.matrix_world.to_3x3() @ Vector((1, 0, 0))
+cam_up = cam.matrix_world.to_3x3() @ Vector((0, 1, 0))
+bvh = BVHTree.FromObject(obj, bpy.context.evaluated_depsgraph_get())
+
+ci = bpy.data.images.load(os.path.abspath(concept))
+CW, CH = ci.size
+cpx = np.array(ci.pixels[:], np.float32).reshape(CH, CW, 4)[::-1]       # rows from the top
+
+
+def srgb_lin(c):
+    return np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+
+
+def iris_colour(cx, cy, rx, ry):
+    yy, xx = np.mgrid[0:CH, 0:CW]
+    m = ((xx - cx) / rx) ** 2 + ((yy - cy) / ry) ** 2 < 0.8
+    px = cpx[m][:, :3]
+    if len(px) < 10:
+        return [0.4, 0.25, 0.05]
+    v = px.max(1)
+    keep = (v > np.percentile(v, 35)) & (v < np.percentile(v, 92))
+    c = np.median(srgb_lin(px[keep]), 0)
+    return [round(float(x), 4) for x in c]
+
+
+eyes = []
+bulge, lift = float(plan.get('bulge', 0.5)), float(plan.get('lift', 0.12))
+
+
+def srgb_to_lab(rgb):
+    c = srgb_lin(rgb)
+    mm = np.array([[0.4124, 0.3576, 0.1805], [0.2126, 0.7152, 0.0722], [0.0193, 0.1192, 0.9505]])
+    xyz = c @ mm.T / np.array([0.95047, 1.0, 1.08883])
+    f = np.where(xyz > 0.008856, np.cbrt(xyz), 7.787 * xyz + 16 / 116)
+    return np.stack([116 * f[..., 1] - 16, 500 * (f[..., 0] - f[..., 1]), 200 * (f[..., 1] - f[..., 2])], -1)
+
+
+def crop(e, k):
+    """The concept's own eye (iris, pupil, eyelid, its catchlight), cropped to the dome's frame (1.15 x the radii):
+    drawn as a texture under a wet cornea, it reads as the concept's eye; a procedural iris read as a cartoon."""
+    if not plan.get('concept_texture', True):
+        return None
+    cx, cy = e['px']
+    rx, ry = float(e.get('rx', 10)) * 1.15, float(e.get('ry', e.get('rx', 10))) * 1.15
+    N = 256
+    yy, xx = np.mgrid[0:N, 0:N]
+    sx = np.clip((cx + (xx / (N - 1) * 2 - 1) * rx).astype(int), 0, CW - 1)
+    sy = np.clip((cy - (yy / (N - 1) * 2 - 1) * ry).astype(int), 0, CH - 1)     # (row 0 of the crop: the bottom)
+    tile = cpx[sy, sx].copy()
+    tile[..., 3] = 1
+    img = bpy.data.images.new(f'eye-tex-{k}', N, N)
+    img.pixels[:] = tile.ravel()
+    path = os.path.join(os.path.abspath(zdir), f'eye-{k}.png')
+    img.filepath_raw = path
+    img.file_format = 'PNG'
+    img.save()
+    return os.path.basename(path)
+
+
+def cast(e):
+    cx, cy = e['px']
+    px320 = omx + (cx - ocx) * sm / sconc
+    py320 = omy + (cy - ocy) * sm / sconc
+    q = Vector(((px320 / 320 - 0.5) * osc, (0.5 - py320 / 320) * osc, 0))
+    hit, n, _, _ = bvh.ray_cast(cam.matrix_world @ q, view)
+    return None if hit is None else list(hit)
+
+
+def detect(plan):
+    """The eyes where the model painted them: texels of the iris's hue in its own texture, grouped in 3D.
+    (Cast from the concept's camera, an eye landed beside the model's own eye socket when the silhouettes matched
+    only at 0.81; the model's texture holds its eye exactly where its socket is.)"""
+    e0 = plan['eyes'][0]
+    ref = np.array(iris_colour(e0['px'][0], e0['px'][1], e0.get('rx', 10), e0.get('ry', e0.get('rx', 10))))
+    ref_s = np.where(ref <= 0.0031308, ref * 12.92, 1.055 * ref ** (1 / 2.4) - 0.055)
+    rl = srgb_to_lab(ref_s[None])[0]
+    alb = next(n.image for m in obj.data.materials for n in m.node_tree.nodes
+               if n.type == 'TEX_IMAGE' and n.image and any(l.to_socket.name == 'Base Color' for l in n.outputs['Color'].links))
+    W_, H_ = alb.size
+    A = np.array(alb.pixels[:], np.float32).reshape(H_, W_, 4)[..., :3]
+    lab = srgb_to_lab(A)
+    ch = np.hypot(lab[..., 1], lab[..., 2])
+    dh = np.abs((np.degrees(np.arctan2(lab[..., 2], lab[..., 1])) - math.degrees(math.atan2(rl[2], rl[1])) + 180) % 360 - 180)
+    m = (dh < float(plan.get('hue_tol', 12))) & (ch > float(plan.get('chroma_min', 0.75)) * math.hypot(rl[1], rl[2])) \
+        & (np.abs(lab[..., 0] - rl[0]) < float(plan.get('lightness_tol', 18)))
+    pos_img = bpy.data.images.load(os.path.join(os.path.abspath(zdir), 'position.png'))
+    if tuple(pos_img.size) != (W_, H_):
+        pos_img.scale(W_, H_)
+    P = np.array(pos_img.pixels[:], np.float32).reshape(H_, W_, 4)[..., :3]
+    bb = json.load(open(os.path.join(zdir, 'bbox.json')))
+    blo, bhi = np.array(bb['lo']), np.array(bb['hi'])
+    P = blo + P * (bhi - blo)
+    pts = P[m]
+    # near the concept's camera's guess only (the brown of a wolf's fur shares the amber iris's hue): within
+    # `near` (share of the model's size) of where each eye of the plan casts onto the model
+    near = float(plan.get('near', 0.08)) * float(np.linalg.norm(bhi - blo))
+    guesses = []
+    for e in plan['eyes']:
+        g = cast(e)
+        if g is not None:
+            guesses.append(np.array(g))
+            if plan.get('mirror_guess', True):
+                guesses.append(np.array([2 * C.x - g[0], g[1], g[2]]))
+    if guesses:
+        dmin = np.min([np.linalg.norm(pts - g, axis=1) for g in guesses], axis=0)
+        pts = pts[dmin < near]
+    print(f'DETECT candidates: {len(pts)} texels', flush=True)
+    if len(pts) < 20:
+        return []
+    # group in 3D: a coarse voxel grid, connected components
+    cell = 0.01 * float(np.linalg.norm(bhi - blo))
+    keys = [tuple(k) for k in np.floor((pts - blo) / cell).astype(int)]
+    cells = {}
+    for i, k in enumerate(keys):
+        cells.setdefault(k, []).append(i)
+    seen, groups = set(), []
+    for k0 in cells:                               # flood fill over occupied cells (26 neighbours, 2 cells apart)
+        if k0 in seen:
+            continue
+        stack, members = [k0], []
+        seen.add(k0)
+        while stack:
+            k = stack.pop()
+            members += cells[k]
+            for dx in (-2, -1, 0, 1, 2):
+                for dy in (-2, -1, 0, 1, 2):
+                    for dz in (-2, -1, 0, 1, 2):
+                        nb = (k[0] + dx, k[1] + dy, k[2] + dz)
+                        if nb in cells and nb not in seen:
+                            seen.add(nb)
+                            stack.append(nb)
+        groups.append(pts[members])
+    groups.sort(key=len, reverse=True)
+    out = []
+    for g in groups[:int(plan.get('count', len(plan['eyes'])))]:
+        if len(g) < 0.15 * len(groups[0]):
+            break
+        print(f'DETECT group of {len(g)} texels', flush=True)
+        c = g.mean(0)
+        r = float(np.percentile(np.linalg.norm(g - c, axis=1), 85))
+        out.append((Vector(c), r))
+    return out
+
+
+if plan.get('detect'):
+    found = detect(plan)
+    print(f'DETECT {len(found)} eye(s) in the model\'s own texture', flush=True)
+    guesses = []
+    for e in plan['eyes']:
+        g = cast(e)
+        guesses.append((e, None if g is None else Vector(g)))
+    for k, (c, r) in enumerate(found):
+        e, best = plan['eyes'][0], 1e9
+        for ee, g in guesses:
+            if g is not None and (g - c).length < best:
+                e, best = ee, (g - c).length
+            if g is not None and (Vector((2 * C.x - g.x, g.y, g.z)) - c).length < best:
+                e, best = ee, (Vector((2 * C.x - g.x, g.y, g.z)) - c).length
+        _, n, _, _ = bvh.find_nearest(c)
+        n = n.normalized()
+        hitp = bvh.find_nearest(c)[0]
+        out_dir = (hitp - C).normalized()
+        if n.dot(out_dir) < 0:
+            n = -n
+        look = n
+        up = Vector((0, 0, 1))
+        u = up.cross(look).normalized() if abs(look.z) < 0.95 else Vector((1, 0, 0))
+        v = look.cross(u)
+        t = math.radians(float(e.get('tilt', 0)))
+        u, v = u * math.cos(t) + v * math.sin(t), v * math.cos(t) - u * math.sin(t)
+        asp = float(e.get('ry', 1)) / float(e.get('rx', 1)) if 'rx' in e else 1.0
+        rx = r * float(plan.get('scale', 1.25))
+        ry = rx * min(1.0, asp * 1.1)
+        rr = max(rx, ry)
+        eyes.append({'centre': list(hitp + look * (lift - bulge * 0.5) * rr), 'look': list(look), 'u': list(u),
+                     'v': list(v), 'rx': rx, 'ry': ry, 'bulge': bulge * rr,
+                     'iris': e.get('iris') or iris_colour(e['px'][0], e['px'][1], e.get('rx', 10), e.get('ry', e.get('rx', 10))),
+                     'pupil': e.get('pupil', 'round'), 'pupil_size': float(e.get('pupil_size', 0.38)),
+                     'texture': crop(e, len(eyes))})
+        print(f'EYE (texture) at {tuple(round(x, 3) for x in hitp)}, radius {rr:.4f}', flush=True)
+SB = 2.1 * R                                          # the zone board's front tile: orthographic, this wide
+for e in ([] if plan.get('detect') else plan['eyes']):
+    cx, cy = e['px']
+    if 'tile' in e:
+        # placed on the zone board's front tile (0-1 from its top-left): an exact projection, unlike the concept's
+        # fitted camera (at a silhouette match of 0.82 a dragon-turtle's eye landed beside its face)
+        tu, tv = e['tile']
+        if e.get('view') == 'side':                   # (the board's side tile: seen from +X, the model's back to the right)
+            origin = Vector((C.x + 4 * R, C.y + (tu - 0.5) * SB, C.z + (0.5 - tv) * SB))
+            ray = Vector((-1, 0, 0))
+        else:
+            origin = Vector((C.x + (tu - 0.5) * SB, C.y - 4 * R, C.z + (0.5 - tv) * SB))
+            ray = Vector((0, 1, 0))
+    else:
+        px320 = omx + (cx - ocx) * sm / sconc
+        py320 = omy + (cy - ocy) * sm / sconc
+        q = Vector(((px320 / 320 - 0.5) * osc, (0.5 - py320 / 320) * osc, 0))
+        origin = cam.matrix_world @ q
+        ray = view
+    hit, n, _, _ = bvh.ray_cast(origin, ray)
+    if hit is None:
+        print('EYE missed', e['px'], flush=True)
+        continue
+    n = n.normalized()
+    if n.dot(ray) > 0:
+        n = -n
+    # the eye looks out between the surface's normal and the view it was placed from (a surface normal on a
+    # generated mesh is noisy)
+    look = (n * 0.6 - ray * 0.4).normalized()
+    u = (cam_right - look * cam_right.dot(look)).normalized()
+    t = math.radians(float(e.get('tilt', 0)))
+    v = look.cross(u)
+    u, v = u * math.cos(t) + v * math.sin(t), v * math.cos(t) - u * math.sin(t)
+    if 'tile' in e:
+        rx = float(e.get('r_tile', 0.012)) * SB / max(0.45, abs(look.dot(ray)))
+        ry = rx * float(e.get('ry', 1)) / float(e.get('rx', 1))
+    else:
+        rx = float(e.get('rx', 10)) * per_px / max(0.45, abs(look.dot(view)))   # (undo the side view's foreshortening)
+        ry = float(e.get('ry', e.get('rx', 10))) * per_px
+    r = max(rx, ry)
+    centre = hit + look * (lift - bulge * 0.5) * r
+    eyes.append({'centre': list(centre), 'look': list(look), 'u': list(u), 'v': list(v), 'rx': rx, 'ry': ry,
+                 'bulge': bulge * r, 'iris': e.get('iris') or iris_colour(cx, cy, e.get('rx', 10), e.get('ry', e.get('rx', 10))),
+                 'pupil': e.get('pupil', 'round'), 'pupil_size': float(e.get('pupil_size', 0.38)),
+                 'texture': crop(e, len(eyes))})
+    print(f'EYE at {tuple(round(x, 3) for x in hit)}, radius {r:.4f}, iris {eyes[-1]["iris"]}', flush=True)
+if plan.get('mirror'):
+    for e in list(eyes):
+        m = dict(e)
+        m['centre'] = [2 * C.x - e['centre'][0], e['centre'][1], e['centre'][2]]
+        m['look'] = [-e['look'][0], e['look'][1], e['look'][2]]
+        m['u'] = [-e['u'][0], e['u'][1], e['u'][2]]
+        m['v'] = [-e['v'][0], e['v'][1], e['v'][2]]
+        eyes.append(m)
+json.dump({'eyes': eyes, 'note': 'Blender coordinates (Z up); glTF: (x, z, -y)'},
+          open(os.path.join(zdir, 'eyes.json'), 'w'), indent=1)
+print('EYES', len(eyes), flush=True)

@@ -244,6 +244,16 @@ by default, and every later step uses that texture. Sharper and truer than the g
 bust's cracks, a fish's glowing dots, a dragon-turtle's scales. Not for openwork thinner than the alignment error
 (a lantern's lattice got streaks): `material --no-projection`.
 
+**Real eyes.** An image-to-3D model leaves the eyes as a dull patch of its texture: no cornea, no catchlight; and the
+eyes are the focal point of a creature or a face. `"eyes"` in the plan (see `blender_eyes.py`) rebuilds each one as
+a dome: the concept's own eye (iris, pupil, eyelid) cropped as its texture, a clear coat of roughness 0.02 for the
+wet cornea, a catchlight placed per eye from the camera (Blender: a small card seen only in reflections, computed
+so that its reflection lands on the dome; engine: `scripts/three/eyes.js`, a highlight that follows the camera).
+Placing them was the hard part: cast from the concept's fitted camera, eyes landed beside their sockets whenever
+the silhouettes matched poorly (0.81, 0.82). What held: `"detect": true` (the iris's hue found in the model's own
+texture, near the camera's guess: a wolf) or `"tile"` on the zone board's front or side tile, read on a clay view
+(a dragon-turtle, a fish). Fur keeps away from the eyes. The concept's eyes are left out of the projection.
+
 What else a plan can carry, each tested on the bench of six first renders:
 
 - **Real fur**: `"fur": {"length": 0.03, "density": 120000, "comb": 0.65, "saturation": 0.45, "avoid": [...],

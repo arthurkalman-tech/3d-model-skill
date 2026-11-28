@@ -280,13 +280,28 @@ def stage_material(a, t):
             if os.path.exists(os.path.join(zdir, f)):
                 os.remove(os.path.join(zdir, f))
     if os.path.exists(rgba) and not a.no_projection:
-        o = blender(t, ['--python', os.path.join(HERE, 'blender_concept_camera.py'), '--', glb, rgba, zdir, '--project', '2048'],
-                    os.path.join(mdir, 'projection.log'))
+        extra = []
+        if json.load(open(plan)).get('eyes'):
+            ep0 = os.path.join(mdir, 'eyes-plan.json')
+            json.dump(json.load(open(plan))['eyes'], open(ep0, 'w'), indent=1)
+            extra = ['--exclude-eyes', ep0]
+        o = blender(t, ['--python', os.path.join(HERE, 'blender_concept_camera.py'), '--', glb, rgba, zdir, '--project', '2048']
+                    + extra, os.path.join(mdir, 'projection.log'))
         print(next((l for l in o.splitlines() if l.startswith('CAMERA')), 'CAMERA ?'), flush=True)
     r = subprocess.run([tpy, os.path.join(HERE, 'material_zones.py'), glb, plan, zdir], capture_output=True, text=True)
     print(r.stdout.strip())
     if r.returncode != 0:
         sys.exit('STOP: material zones failed:\n' + r.stderr[-800:])
+    # real eyes ("eyes" in the plan, see blender_eyes.py): placed on the model, the concept's own eye under a cornea
+    eplan = json.load(open(plan)).get('eyes')
+    if eplan and os.path.exists(os.path.join(zdir, 'camera.json')):
+        ep = os.path.join(mdir, 'eyes-plan.json')
+        json.dump(eplan, open(ep, 'w'), indent=1)
+        o = blender(t, ['--python', os.path.join(HERE, 'blender_eyes.py'), '--', glb, rgba, zdir, ep],
+                    os.path.join(mdir, 'eyes.log'))
+        print(next((l for l in o.splitlines() if l.startswith('EYES')), 'EYES ?'), flush=True)
+    elif os.path.exists(os.path.join(zdir, 'eyes.json')):
+        os.remove(os.path.join(zdir, 'eyes.json'))
     if any(z.get('paint') for z in json.load(open(plan))['zones']):
         blender(t, ['--python', os.path.join(HERE, 'blender_paint_zone.py'), '--', glb, plan, zdir],
                 os.path.join(mdir, 'paint.log'))
@@ -340,7 +355,7 @@ def stage_export(a, t):
     zdir = os.path.join(work, 'material', 'zones')
     shutil.copy(os.path.join(work, '3d', 'model.glb'), os.path.join(a.to, 'model.glb'))
     for f in os.listdir(zdir):
-        if f.endswith(('.png', '.json')) and not f.startswith(('position', 'bbox', 'camera-check', 'albedo.png')):
+        if f.endswith(('.png', '.json')) and not f.startswith(('position', 'bbox', 'camera-check', 'albedo.png', '_')):
             shutil.copy(os.path.join(zdir, f), os.path.join(a.to, f))
     shutil.copy(os.path.join(HERE, 'looks.json'), os.path.join(a.to, 'looks.json'))
     if a.flex:

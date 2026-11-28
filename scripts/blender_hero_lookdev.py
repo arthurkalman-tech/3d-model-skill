@@ -386,6 +386,9 @@ if opts.get('plan'):                                   # (--plan zones_dir: a ge
             for _z in _zones:
                 if _z.get('fur'):
                     zone_fur.grow(o, opts['plan'], _z, H, _albedo)
+    # real eyes (eyes.json from blender_eyes.py): a dome per eye, a drawn iris under a wet cornea, a catchlight
+    import zone_eyes
+    zone_eyes.build(opts['plan'], H)
 
 
 made = {}
@@ -549,6 +552,13 @@ cam.location = C + d.normalized() * dist
 cam.rotation_euler = (C - cam.location).to_track_quat('-Z', 'Y').to_euler()
 cam.data.clip_start = dist * 0.01
 cam.data.clip_end = dist * 10
+if opts.get('plan'):
+    import zone_eyes as _ze
+    for _cl in _ze.catchlight(opts['plan'], H, cam.location):
+        for _m in _cl.data.materials:
+            for _n in _m.node_tree.nodes:
+                if _n.type == 'EMISSION':
+                    _n.inputs['Strength'].default_value *= 2 ** float(opts['exposure'])
 
 # ——— render
 wd, ht = (int(v) for v in opts['size'].split('x'))

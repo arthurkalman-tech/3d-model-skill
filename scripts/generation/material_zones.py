@@ -197,6 +197,16 @@ def main():
     p = np.exp(-(d - d.min(1, keepdims=True)) / (2 * sigma ** 2))
     p /= p.sum(1, keepdims=True)
     P = p.reshape(h, w, len(zones))
+    # `"fill": true`: holes inside the zone's patches join it (a glowing dot's white centre has no hue: by colour,
+    # the dots came out as hollow rings)
+    for k, z in enumerate(zones):
+        if z.get('fill'):
+            from scipy import ndimage as _ndf
+            core = P[..., k] > 0.5
+            filled = _ndf.binary_fill_holes(core) & ~core
+            if filled.any():
+                P[filled] = 0
+                P[filled, k] = 1
     ids = P.argmax(-1)
     idimg = np.zeros((h, w, 3), np.uint8)
     report = []

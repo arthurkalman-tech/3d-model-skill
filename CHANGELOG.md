@@ -35,6 +35,9 @@
   (2048), used by default; `spots` zones, `snap_chroma`, fixed zones snapped then held, `reflect_env` in a plan,
   `nacre`; `concept_alpha.py` accepts an edited concept's near-black background.
 - The bench of six first renders, end to end, Blender and engine, with live clips.
+- Eyes: `blender_eyes.py` (placed by detection in the model's texture, by the zone board's tiles, or from the
+  concept's camera), `zone_eyes.py` (the concept's eye under a wet cornea, a catchlight per eye),
+  `scripts/three/eyes.js`; `"fill"` zones (glowing dots without hollow centres).
 - Life: `scripts/three/flex.js` (regions that bend: petals, pendants, a jaw), `blender_split_parts.py`,
   `blender_head_turn.py` (a generated bust turns its head on automatic weights, no retopology needed).
 

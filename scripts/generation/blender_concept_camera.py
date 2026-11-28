@@ -183,6 +183,16 @@ if '--project' in argv:
         if hit[0] is not None:
             continue
         wgt[v.index] = min(1.0, (f - 0.1) / 0.35)
+    if '--exclude-eyes' in argv:
+        # (the concept's eyes are rebuilt as domes by blender_eyes.py; projected as well, slightly off, they left a
+        # ghost eye beside the dome)
+        ep = json.load(open(argv[argv.index('--exclude-eyes') + 1]))
+        pxy = np.stack([cuv[:, 0] * CW, (1 - cuv[:, 1]) * CH], 1)
+        for e in ep.get('eyes', []):
+            ex, ey = e['px']
+            rx, ry = 1.7 * float(e.get('rx', 10)), 1.7 * float(e.get('ry', e.get('rx', 10)))
+            inside = ((pxy[:, 0] - ex) / rx) ** 2 + ((pxy[:, 1] - ey) / ry) ** 2 < 1
+            wgt[inside] = 0
     print(f'PROJECT {int((wgt > 0).sum())} of {nv} vertices seen by the concept', flush=True)
     uv2 = me.uv_layers.new(name='concept')
     loops_v = np.empty(len(me.loops), np.int64)

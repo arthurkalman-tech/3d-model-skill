@@ -17,6 +17,7 @@ changes that). Strands grown on the zone cover the plates and catch the light as
   fur over the eyes hid them); `short`: [[[u0, v0, u1, v1], factor], ...] regions with shorter strands (a muzzle).
 Strands are placed where the zone's mask is above 0.5 (sampled by area, through the UVs), and only there.
 """
+import json
 import os
 
 import bpy
@@ -71,6 +72,11 @@ def grow(obj, zdir, zone, height, albedo_image=None, seed=0):
     keep = np.ones(len(area), bool)
     for bx in fur.get('avoid', []):
         keep &= ~inbox(bx)
+    ej = os.path.join(os.path.abspath(zdir), 'eyes.json')
+    if os.path.exists(ej):                          # (no strands over the eyes: they hid a wolf's eye)
+        for e in json.load(open(ej))['eyes']:
+            ec = np.array(e['centre'])
+            keep &= np.linalg.norm(cen - ec, axis=1) > 2.0 * max(e['rx'], e['ry'])
     area = np.where(keep, area, 0.0)
     total = area.sum()
     n = int(min(fur.get('max', 400000), fur.get('density', 250000) * total / height ** 2))
