@@ -23,6 +23,14 @@
 - Exposure: `blender_hero_lookdev.py --match concept-rgba.png` matches the hero still to the chosen concept (subject
   luminance inside the alpha, in linear terms); the rule fitted on three models was removed after a bell disproved it.
 - `concept_sheet.py --quantize 4 --one-seed-per-run` for smaller machines (one seed per process peaks lower).
+- Fur: `zone_fur.py` grows real strands on a plan's fur zones in Blender (colour from the generated albedo,
+  combed, `avoid` and `short` regions), and `scripts/three/fur-shells.js` draws the same fur as shells in three.js:
+  a stag-wolf head whose fur came out as carved slabs reads as a grey wolf in both.
+- Looks: `edge_wear` (worn edges to bare metal, on the cavity), `thin_film` (iridescence), `pearl-metal`;
+  `--reflect_env` (a light studio seen only in reflections, for chrome), `--softbox`; `"inner"` and `"accent"` in a
+  plan (a light inside a lantern, the rim's colour), written to exposure.json for the engine.
+- Fixed: the cavity map and painted masks were baked gamma-encoded and read as linear in the engine (worn edges
+  covered a whole helmet); zone hints snap to colours inside their own region.
 - Life: `scripts/three/flex.js` (regions that bend: petals, pendants, a jaw), `blender_split_parts.py`,
   `blender_head_turn.py` (a generated bust turns its head on automatic weights, no retopology needed).
 

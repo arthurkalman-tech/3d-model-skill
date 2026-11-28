@@ -17,7 +17,7 @@
  * Coordinates: the GLB is Y-up; Blender's (X, Y, Z) is (x, -z, y) here.
  */
 import * as THREE from 'three/webgpu';
-import { texture, uv, positionWorld, normalWorld, vec3, vec2, float, mix, clamp, luminance, saturation, step, dot, uniform } from 'three/tsl';
+import { texture, uv, positionWorld, normalWorld, vec3, vec2, float, mix, clamp, luminance, saturation, step, dot, uniform, smoothstep } from 'three/tsl';
 
 const loader = new THREE.TextureLoader();
 const load = (url, colour, flipY) =>
@@ -30,7 +30,7 @@ const load = (url, colour, flipY) =>
   });
 
 const LOOK_KEYS = ['base', 'albedo_mix', 'saturation', 'value', 'rough', 'metal', 'coat', 'coat_rough', 'sss', 'sheen',
-  'grain', 'emission', 'emission_hot', 'cavity_tint', 'tint', 'transmission'];
+  'grain', 'emission', 'emission_hot', 'cavity_tint', 'tint', 'transmission', 'thin_film', 'edge_wear'];
 
 export async function zoneMaterial({ mesh, dir, zones, looks }) {
   const src = mesh.material;
@@ -57,15 +57,23 @@ export async function zoneMaterial({ mesh, dir, zones, looks }) {
     }
     if (l.tint) col = col.mul(vec3(...l.tint));
     if (l.cavity_tint) col = mix(col.mul(vec3(...l.cavity_tint)), col, cav);
-    const rough = l.rough === 'map' && MR ? MR.g : Array.isArray(l.rough) ? mix(float(l.rough[1]), float(l.rough[0]), cav) : float(l.rough === 'map' ? 0.5 : l.rough ?? 0.5);
-    const metal = l.metal === 'map' && MR ? MR.b : float(l.metal === 'map' ? 0 : l.metal ?? 0);
+    let rough = l.rough === 'map' && MR ? MR.g : Array.isArray(l.rough) ? mix(float(l.rough[1]), float(l.rough[0]), cav) : float(l.rough === 'map' ? 0.5 : l.rough ?? 0.5);
+    let metal = l.metal === 'map' && MR ? MR.b : float(l.metal === 'map' ? 0 : l.metal ?? 0);
+    if (l.edge_wear) {
+      // worn edges, as in Blender: on the ridges the colour, metal and roughness move to the bare metal
+      const ew = l.edge_wear;
+      const w = smoothstep(ew.from ?? 0.6, 1, cav).mul(ew.amount ?? 0.8);
+      col = mix(col, vec3(...(ew.color ?? [0.45, 0.32, 0.16])), w);
+      metal = mix(metal, float(1), w);
+      rough = mix(rough, float(0.25), w);
+    }
     let emis = vec3(0);
     if (l.emission) {
       const e = l.emission;
       emis = l.emission_hot && p ? mix(vec3(...e.slice(0, 3)), vec3(...l.emission_hot), p.mul(p)).mul(e[3]) : vec3(...e.slice(0, 3)).mul(e[3]);
     }
     return { col, rough, metal, coat: float(l.coat ?? 0), coatRough: float(l.coat_rough ?? 0.03), sheen: float(l.sheen ?? 0),
-      trans: float(l.transmission ?? 0), emis };
+      trans: float(l.transmission ?? 0), irid: float(l.thin_film ? 1 : 0), emis };
   };
   const blend = (a, b, w) => Object.fromEntries(Object.keys(a).map((k) => [k, mix(a[k], b[k], w)]));
 
@@ -113,7 +121,15 @@ export async function zoneMaterial({ mesh, dir, zones, looks }) {
   mat.sheenRoughnessNode = float(0.5);
   mat.emissiveNode = P.emis;
   if ((zones.zones ?? []).some((z) => lookOf(z).transmission)) mat.transmissionNode = P.trans;
+  // (the thin film of Blender's Principled BSDF: one thickness per material here, the largest of the zones)
+  const films = zones.zones.map((z) => lookOf(z).thin_film ?? 0);
+  if (Math.max(...films) > 0) {
+    mat.iridescenceNode = P.irid;
+    mat.iridescenceIOR = 1.4;
+    mat.iridescenceThicknessRange = [Math.max(...films), Math.max(...films)];
+  }
   mat.userData.zoneParams = P;     // (the blended parameters, for debug views)
   mat.userData.emissionGain = gains;
+  mat.userData.albedoMap = src.map;     // (for fur-shells.js)
   return mat;
 }

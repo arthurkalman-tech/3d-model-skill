@@ -1,5 +1,5 @@
 {
- "_doc": "Material looks for the zones of a generated model. Read by blender_hero_lookdev.py (--plan) and by the three.js builder, so that both render the same numbers. base: a linear RGB colour, or \"albedo\" to keep the generated texture (graded by saturation and value). albedo_mix: share of the generated texture kept under a colour base (its variation). rough: roughness, or [ridge, hollow] driven by cavity (Cycles Pointiness in Blender, a baked curvature map in the engine). cavity_tint: colour multiplied into the hollows (soot, patina). coat / coat_rough: clear coat. sss: subsurface weight. sheen: for fibres. grain: a fine bump. emission: [r, g, b, strength]. A zone in the plan may override any key.",
+ "_doc": "Material looks for the zones of a generated model. Read by blender_hero_lookdev.py (--plan) and by the three.js builder, so that both render the same numbers. base: a linear RGB colour, or \"albedo\" to keep the generated texture (graded by saturation and value). albedo_mix: share of the generated texture kept under a colour base (its variation). rough: roughness, or [ridge, hollow] driven by cavity (Cycles Pointiness in Blender, a baked curvature map in the engine). cavity_tint: colour multiplied into the hollows (soot, patina). coat / coat_rough: clear coat. sss: subsurface weight. sheen: for fibres. grain: a fine bump. emission: [r, g, b, strength]. A zone in the plan may override any key. thin_film: an iridescent film, thickness in nanometres (Blender Thin Film, three.js iridescence). edge_wear: {color, amount, from}: worn edges, the ridges (cavity above `from`) move to that bare-metal colour, metal 1, roughness 0.25.",
  "obsidian": {
   "base": [
    0.006,
@@ -357,5 +357,24 @@
    0.6
   ],
   "grain": 0.12
+ },
+ "pearl-metal": {
+  "base": [
+   0.8,
+   0.8,
+   0.84
+  ],
+  "albedo_mix": 0.3,
+  "rough": [
+   0.12,
+   0.3
+  ],
+  "metal": 1,
+  "thin_film": 380,
+  "cavity_tint": [
+   0.45,
+   0.45,
+   0.5
+  ]
  }
 }

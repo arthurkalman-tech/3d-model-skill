@@ -167,6 +167,18 @@ def apply(obj, zdir, height, looks_path=None):
             inv.inputs[0].default_value = 1.0
             L.new(cav, inv.inputs[1])
             col = mix_rgb(inv.outputs['Value'], col, mix_rgb(None, col, const_rgb(look['cavity_tint']), 'MULTIPLY', 1.0))
+        wear = None
+        if look.get('edge_wear'):
+            # worn edges: on the ridges (cavity near 1), the colour, metal and roughness move to the bare metal
+            ew = look['edge_wear']
+            wr = nt.nodes.new('ShaderNodeMapRange')
+            wr.inputs['From Min'].default_value = ew.get('from', 0.6)
+            wr.inputs['From Max'].default_value = 1.0
+            wr.inputs['To Max'].default_value = ew.get('amount', 0.8)
+            wr.interpolation_type = 'SMOOTHSTEP'
+            L.new(cav, wr.inputs['Value'])
+            wear = wr.outputs['Result']
+            col = mix_rgb(wear, col, const_rgb(ew.get('color', [0.45, 0.32, 0.16])))
         L.new(col, b.inputs['Base Color'])
         r = look.get('rough', 0.5)
         if r == 'map' and mr_sep:
@@ -184,6 +196,18 @@ def apply(obj, zdir, height, looks_path=None):
             L.new(mr_sep.outputs['Blue'], b.inputs['Metallic'])
         else:
             b.inputs['Metallic'].default_value = float(mt) if mt != 'map' else 0.0
+        if wear is not None:
+            for sock, val in (('Metallic', 1.0), ('Roughness', 0.25)):
+                link = next((l for l in nt.links if l.to_socket == b.inputs[sock]), None)
+                mv = nt.nodes.new('ShaderNodeMix')
+                mv.data_type = 'FLOAT'
+                L.new(wear, _socket(mv.inputs, 'Factor', 'VALUE'))
+                if link:
+                    L.new(link.from_socket, _socket(mv.inputs, 'A', 'VALUE'))
+                else:
+                    _socket(mv.inputs, 'A', 'VALUE').default_value = b.inputs[sock].default_value
+                _socket(mv.inputs, 'B', 'VALUE').default_value = val
+                L.new(_socket(mv.outputs, 'Result', 'VALUE'), b.inputs[sock])
         b.inputs['Coat Weight'].default_value = look.get('coat', 0.0)
         b.inputs['Coat Roughness'].default_value = look.get('coat_rough', 0.03)
         if look.get('sss'):
@@ -193,6 +217,9 @@ def apply(obj, zdir, height, looks_path=None):
             b.inputs['Sheen Weight'].default_value = look['sheen']
         if look.get('transmission'):
             b.inputs['Transmission Weight'].default_value = look['transmission']
+        if look.get('thin_film') and 'Thin Film Thickness' in b.inputs:
+            b.inputs['Thin Film Thickness'].default_value = look['thin_film']
+            b.inputs['Thin Film IOR'].default_value = 1.4
         if look.get('grain'):
             n = nt.nodes.new('ShaderNodeTexNoise')
             n.inputs['Scale'].default_value = 900.0 / height
@@ -223,7 +250,7 @@ def apply(obj, zdir, height, looks_path=None):
         look = dict(looks.get(z.get('look', 'albedo'), looks['albedo']))
         look.update({k: v for k, v in z.items() if k in ('base', 'albedo_mix', 'saturation', 'value', 'rough', 'metal',
                                                           'coat', 'coat_rough', 'sss', 'sheen', 'grain', 'emission',
-                                                          'cavity_tint', 'tint', 'transmission', 'emission_hot')})
+                                                          'cavity_tint', 'tint', 'transmission', 'emission_hot', 'thin_film', 'edge_wear')})
         fac = None
         if final is not None:
             if z.get('proj'):         # a painted zone: projected from its view, sharp at any resolution

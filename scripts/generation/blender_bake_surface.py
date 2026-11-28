@@ -25,6 +25,9 @@ sc.render.engine = 'CYCLES'
 sc.cycles.samples = 1
 sc.cycles.device = 'CPU'
 target = bpy.data.images.new('cavity', size, size)
+# (Non-Color: the bake then stores the value itself. With the default sRGB byte image the PNG held gamma-encoded
+# values, which the engine read as linear: a mean cavity of 0.22 became 0.51, and worn edges covered a whole helmet)
+target.colorspace_settings.name = 'Non-Color'
 mat = bpy.data.materials.new('cavity')
 mat.use_nodes = True
 nt = mat.node_tree
@@ -87,6 +90,7 @@ import json  # noqa: E402
 json.dump({'lo': list(lo), 'hi': list(hi), 'note': 'Blender coordinates (Z up); position.png = (P - lo) / (hi - lo)'},
           open(os.path.join(os.path.abspath(zdir), 'bbox.json'), 'w'), indent=1)
 out = bpy.data.images.new('save', size, size)
+out.colorspace_settings.name = 'Non-Color'
 sv = np.ones((size, size, 4), np.float32)
 sv[..., :3] = px[..., :1]
 out.pixels[:] = sv.ravel()

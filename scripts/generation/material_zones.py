@@ -112,26 +112,6 @@ def main():
         return lab
     C = np.stack([hint_feat(z) for z in zones]).astype(np.float32)
     fixed = np.array([bool(z.get('fixed')) for z in zones])
-    # snap coloured hints onto the texture's own colours of the same hue: a generated texture is duller than the
-    # concept (a jade handle came out dark grey-green), and a saturated hint then lost to a neutral neighbour (the
-    # bell's jade took 0 % of the texture). Texels within 25 degrees of the hint's hue, with some chroma, give the
-    # zone its starting centre when they are at least 0.1 % of the texture.
-    lab_all = srgb_to_lab(rgb).reshape(-1, 3)
-    chroma = np.hypot(lab_all[:, 1], lab_all[:, 2])
-    hue = np.degrees(np.arctan2(lab_all[:, 2], lab_all[:, 1]))
-    for k, z in enumerate(zones):
-        if fixed[k] or 'hint' not in z:
-            continue
-        hl = srgb_to_lab(np.array(z['hint'], np.float32))
-        hc = float(np.hypot(hl[1], hl[2]))
-        if hc < 15:
-            continue
-        hh = float(np.degrees(np.arctan2(hl[2], hl[1])))
-        dh = np.abs((hue - hh + 180) % 360 - 180)
-        cand = (dh < 25) & (chroma > max(6.0, 0.25 * hc))
-        if cand.mean() >= 0.001:
-            C[k] = X[cand].mean(0)
-            z['snapped'] = round(float(cand.mean()), 4)
     # zones that say where they are: a penalty growing with the distance outside their region, in the coordinates of
     # the zone board's front tile (0-1 from its top-left corner), from the baked position map
     pen = np.zeros((h * w, len(zones)), np.float32)
@@ -156,6 +136,28 @@ def main():
             else:
                 d = np.maximum(np.hypot(tu - wh['at'][0], tv - wh['at'][1]) - wh.get('radius', 0.05), 0)
             pen[:, k] = (d * float(wh.get('strength', 200))) ** 2
+    # (after the regions) snap coloured hints onto the texture's own colours of the same hue: a generated texture is duller than the
+    # concept (a jade handle came out dark grey-green), and a saturated hint then lost to a neutral neighbour (the
+    # bell's jade took 0 % of the texture). Texels within 25 degrees of the hint's hue, with some chroma, give the
+    # zone its starting centre when they are at least 0.1 % of the texture.
+    lab_all = srgb_to_lab(rgb).reshape(-1, 3)
+    chroma = np.hypot(lab_all[:, 1], lab_all[:, 2])
+    hue = np.degrees(np.arctan2(lab_all[:, 2], lab_all[:, 1]))
+    for k, z in enumerate(zones):
+        if fixed[k] or 'hint' not in z:
+            continue
+        hl = srgb_to_lab(np.array(z['hint'], np.float32))
+        hc = float(np.hypot(hl[1], hl[2]))
+        if hc < 15:
+            continue
+        hh = float(np.degrees(np.arctan2(hl[2], hl[1])))
+        dh = np.abs((hue - hh + 180) % 360 - 180)
+        cand = (dh < 25) & (chroma > max(6.0, 0.25 * hc))
+        if z.get('where'):
+            cand &= pen[:, k] == 0          # (inside the zone's region only: a crown's gold had snapped onto olive moss)
+        if cand.mean() >= 0.001:
+            C[k] = X[cand].mean(0)
+            z['snapped'] = round(float(cand.mean()), 4)
     rng = np.random.default_rng(0)
     pick = rng.choice(len(X), size=min(len(X), 250000), replace=False)
     sample, spen = X[pick], pen[pick]

@@ -287,18 +287,29 @@ def stage_material(a, t):
     # reuses it, and the engine reads it from exposure.json
     heroes, exp = [], a.exposure
     rgba = os.path.join(gdir, 'concept-rgba.png')
+    # chrome, silver and polished metal need a light studio to reflect (in the black world they came out dark)
+    MIRRORS = {'chrome', 'silver', 'steel', 'pearl-metal'}
+    renv = 0.15 if any(z.get('look') in MIRRORS for z in json.load(open(plan))['zones']) else 0.0
+    # a light inside the subject (a lantern's flame, a glowing cavity): "inner": [r, g, b, energy] in the plan
+    inner = json.load(open(plan)).get('inner')
+    inner_args = ['--inner', ','.join(str(x) for x in inner)] if inner else []
+    accent = json.load(open(plan)).get('accent')        # the rim light's colour (default warm orange)
+    if accent:
+        inner_args += ['--accent', ','.join(str(x) for x in accent)]
     for v in ('three_quarter', 'front'):
         out = os.path.join(mdir, f'hero-{v}.png')
         extra = ['--exposure', str(exp)] if exp is not None else (['--match', rgba] if os.path.exists(rgba) else [])
         o = blender_file(t, blend, ['--python', os.path.join(SCRIPTS, 'blender_hero_lookdev.py'), '--', '--out', out,
                                     '--plan', zdir, '--view', v, '--size', '1280x1280', '--samples', '128',
-                                    '--frame', '0.8'] + extra, os.path.join(mdir, f'hero-{v}.log'))
+                                    '--frame', '0.8', '--reflect_env', str(renv)] + inner_args + extra,
+                         os.path.join(mdir, f'hero-{v}.log'))
         if exp is None:
             exp = float(next(l.split()[-1] for l in o.splitlines() if l.startswith('EXPOSURE')))
             print(f'EXPOSURE matched to the concept: {exp:+.2f} stops', flush=True)
         heroes.append(out)
     heroes.reverse()
-    json.dump({'stops': exp}, open(os.path.join(zdir, 'exposure.json'), 'w'))
+    json.dump({'stops': exp, 'reflect_env': renv, 'inner': inner, 'accent': accent},
+              open(os.path.join(zdir, 'exposure.json'), 'w'))
     board = os.path.join(work, 'first-render.png')
     side_by_side(t, ([cpath] if cpath else []) + heroes, board, 900)
     note(st, 'material', plan=plan, zones=zdir, heroes=heroes, exposure=exp, board=board)

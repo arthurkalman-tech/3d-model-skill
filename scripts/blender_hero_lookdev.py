@@ -370,8 +370,19 @@ if opts.get('plan'):                                   # (--plan zones_dir: a ge
     import os as _os
     sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), 'generation'))
     import zone_material
+    import json as _json
+    import zone_fur
+    _zones = _json.load(open(_os.path.join(opts['plan'], 'zones.json')))['zones']
     for o in meshes:
+        _albedo = next((n.image for m in o.data.materials if m and m.use_nodes for n in m.node_tree.nodes
+                        if n.type == 'TEX_IMAGE' and n.image
+                        and any(l.to_socket.name == 'Base Color' for l in n.outputs['Color'].links)), None)
         zone_material.apply(o, opts['plan'], H)
+        # strands on the zones that ask for them (`"fur": {...}` in the plan; see zone_fur.py)
+        if not opts.get('nofur'):
+            for _z in _zones:
+                if _z.get('fur'):
+                    zone_fur.grow(o, opts['plan'], _z, H, _albedo)
 
 
 made = {}
@@ -408,6 +419,26 @@ nt.links.new(coord.outputs['Generated'], sep.inputs['Vector'])
 nt.links.new(sep.outputs['Z'], ramp.inputs['Value'])
 nt.links.new(ramp.outputs['Result'], bg.inputs['Strength'])
 bg.inputs['Color'].default_value = (0.55, 0.6, 0.7, 1)
+# `--reflect-env V`: what glossy rays see is a light studio (V at the top, a fifth of it at the bottom) instead of the
+# near-black world; the camera and diffuse light still see the dark world. For chrome and silver: in a black world
+# they reflect black (a chrome hair zone came out dark next to a bright silver concept; a soft card in front did not
+# change it: the hair faces up and back). Off by default: the obsidian mask's look is a black world with narrow bands.
+if float(opts.get('reflect_env', 0)):
+    lp = nt.nodes.new('ShaderNodeLightPath')
+    studio = nt.nodes.new('ShaderNodeBackground')
+    sr = nt.nodes.new('ShaderNodeMapRange')
+    sr.inputs['From Min'].default_value = -0.2
+    sr.inputs['From Max'].default_value = 0.8
+    sr.inputs['To Min'].default_value = 0.2 * float(opts['reflect_env'])
+    sr.inputs['To Max'].default_value = float(opts['reflect_env'])
+    nt.links.new(sep.outputs['Z'], sr.inputs['Value'])
+    nt.links.new(sr.outputs['Result'], studio.inputs['Strength'])
+    studio.inputs['Color'].default_value = (0.95, 0.96, 1.0, 1)
+    mixw = nt.nodes.new('ShaderNodeMixShader')
+    nt.links.new(lp.outputs['Is Glossy Ray'], mixw.inputs['Fac'])
+    nt.links.new(bg.outputs['Background'], mixw.inputs[1])
+    nt.links.new(studio.outputs['Background'], mixw.inputs[2])
+    nt.links.new(mixw.outputs['Shader'], nt.nodes['World Output'].inputs['Surface'])
 
 
 # ——— the rig, in a frame where -Y is the subject's front
@@ -462,6 +493,11 @@ def band(name, offset, size, strength):
 
 
 band('band-top', (0.0, -1.3, 1.1), (2.4, 0.05), 6.0)
+# `--softbox S`: a large soft card, seen only in reflections, above and in front: what a chrome or silver surface needs
+# to read bright (a chrome hair zone reflected only the narrow bands and the dark world, and came out dark where the
+# concept showed bright silver). Off by default: on the obsidian mask the narrow bands are the look.
+if float(opts.get('softbox', 0)):
+    band('band-softbox', (-0.4, -1.4, 1.4), (1.6, 1.1), float(opts['softbox']))
 band('band-left', (-1.2, -1.0, 0.3), (0.05, 2.4), 4.0)
 band('band-right', (1.3, -0.8, 0.0), (0.04, 2.0), 3.0)
 if opts['inner']:

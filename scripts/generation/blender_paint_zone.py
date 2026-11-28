@@ -105,6 +105,7 @@ for zi, z in enumerate(painted):
     z['proj'] = proj
 
     target = bpy.data.images.new(f'zone-{z["name"]}', W, H)
+    target.colorspace_settings.name = 'Non-Color'     # (store the mask value itself, not its sRGB encoding)
     mat = bpy.data.materials.new('paint')
     mat.use_nodes = True
     nt = mat.node_tree
@@ -128,6 +129,7 @@ for zi, z in enumerate(painted):
     m = np.asarray(target.pixels[:], np.float32).reshape(H, W, 4)[..., 0]
     share = float((m > 0.5).mean())
     out = bpy.data.images.new('save', W, H)
+    out.colorspace_settings.name = 'Non-Color'
     sv = np.ones((H, W, 4), np.float32)
     sv[..., :3] = m[..., None]
     out.pixels[:] = sv.ravel()
