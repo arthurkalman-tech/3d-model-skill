@@ -531,11 +531,11 @@ except Exception:
 sc.cycles.samples = int(opts['samples'])
 sc.cycles.use_denoising = True
 sc.render.resolution_x, sc.render.resolution_y, sc.render.resolution_percentage = wd, ht, 100
-sc.render.film_transparent = False
+sc.render.film_transparent = bool(opts.get('alpha'))    # (--alpha 1: the subject's own alpha, for measurements)
 sc.view_settings.view_transform = 'Standard'
 sc.view_settings.look = 'None'
 sc.render.image_settings.file_format = 'PNG'
-sc.render.image_settings.color_mode = 'RGB'
+sc.render.image_settings.color_mode = 'RGBA' if opts.get('alpha') else 'RGB'
 sc.render.image_settings.color_depth = '8'
 sc.render.filepath = opts['out']
 bpy.ops.render.render(write_still=True)

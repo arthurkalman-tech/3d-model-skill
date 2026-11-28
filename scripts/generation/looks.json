@@ -336,5 +336,26 @@
   "value": 1.0,
   "rough": "map",
   "metal": "map"
+ },
+ "bronze-patina": {
+  "base": [
+   0.13,
+   0.075,
+   0.032
+  ],
+  "albedo_mix": 0.4,
+  "rough": [
+   0.38,
+   0.7
+  ],
+  "metal": 0.75,
+  "coat": 0.15,
+  "coat_rough": 0.25,
+  "cavity_tint": [
+   0.35,
+   0.8,
+   0.6
+  ],
+  "grain": 0.12
  }
 }

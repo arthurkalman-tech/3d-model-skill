@@ -1,0 +1,377 @@
+#!/usr/bin/env python3
+"""From a written brief to a first render, one command per stage, stopping at the two gates where the user decides.
+
+    python3 first_render.py new      WORK --brief brief.json           # concepts, then gate A (stops)
+    python3 first_render.py choose   WORK B-s7 [--edit "the slit in cyan"] [--holes 3,4] [--seed 42]
+                                                                        # cut, image to 3D, clay, then gate B (stops)
+    python3 first_render.py material WORK [--plan plan.json]           # zones, painted zones, board, hero stills
+    python3 first_render.py export   WORK --to ENGINE_DIR [--flex flex.json]   # what the three.js side loads
+    python3 first_render.py status   WORK
+
+The method stays in SKILL.md and `references/generation.md`; this program runs it, so that a request does not depend
+on an agent reading thirteen files and chaining a dozen commands (fresh agents skipped steps). Each stage writes in
+its own sub-folder of WORK, records what it did in `WORK/state.json` (dates, seeds, durations, choices) and can be
+rerun alone. Nothing is downloaded: a missing tool stops the run and says what is missing.
+
+Tools are found in `--tools tools.json` (default `~/.config/3d-model-skill/tools.json`):
+
+    {"flux": "/path/flux2",            (folder with .venv and hf/, see generation.md)
+     "trellis": "/path/trellis2",      (folder with .venv and weights/trellis2-mlx-8bit)
+     "blender": "/Applications/Blender.app/Contents/MacOS/Blender",
+     "mlx_limit_gb": 16, "min_free_gb": 6, "start_free_gb": 20}
+
+Memory: every heavy run (image generation, image to 3D) goes through both guards, one at a time on the machine (a
+lock folder `~/.cache/3d-model-skill/heavy.lock` names its owner), and only starts when `start_free_gb` is available.
+Image to 3D retries with another seed when the export fails ("chart_ids must be non-negative", 2 runs in about 9).
+
+brief.json is concept_sheet.py's (name, title, seeds, directions), plus optionally:
+    "kind": "hard" | "organic"   (only for the announced duration: 2-4 min, or up to 25 min)
+    "plan": {...}                (the material plan, see material_zones.py), or give --plan at the material stage
+"""
+import argparse
+import datetime
+import json
+import math
+import os
+import shutil
+import subprocess
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SCRIPTS = os.path.dirname(HERE)
+LOCK = os.path.expanduser('~/.cache/3d-model-skill/heavy.lock')
+
+
+def now():
+    return datetime.datetime.now().isoformat(timespec='seconds')
+
+
+def load_state(work):
+    p = os.path.join(work, 'state.json')
+    return json.load(open(p)) if os.path.exists(p) else {'log': []}
+
+
+def save_state(work, st):
+    json.dump(st, open(os.path.join(work, 'state.json'), 'w'), indent=1, ensure_ascii=False)
+
+
+def note(st, stage, **kw):
+    st['stage'] = stage
+    st['log'].append(dict(stage=stage, at=now(), **kw))
+
+
+def tools(path):
+    t = json.load(open(os.path.expanduser(path)))
+    for k in ('flux', 'trellis', 'blender'):
+        if not os.path.exists(os.path.expanduser(t[k])):
+            sys.exit(f'STOP: tool "{k}" not found at {t[k]} (install it as in references/generation.md; nothing is '
+                     'downloaded by this program)')
+    return t
+
+
+def free_gb():
+    out = subprocess.run(['vm_stat'], capture_output=True, text=True).stdout
+    page = int(subprocess.run(['sysctl', '-n', 'hw.pagesize'], capture_output=True, text=True).stdout)
+    tot = 0
+    for line in out.splitlines():
+        if line.startswith(('Pages free', 'Pages inactive', 'Pages speculative')):
+            tot += int(line.split()[-1].strip('.'))
+    return tot * page / 2 ** 30
+
+
+class Heavy:
+    """One heavy run at a time on the machine, and only with enough memory available."""
+
+    def __init__(self, what, t):
+        self.what, self.t = what, t
+
+    def __enter__(self):
+        os.makedirs(os.path.dirname(LOCK), exist_ok=True)
+        try:
+            os.mkdir(LOCK)
+        except FileExistsError:
+            owner = open(os.path.join(LOCK, 'owner')).read() if os.path.exists(os.path.join(LOCK, 'owner')) else '?'
+            sys.exit(f'STOP: another heavy run holds {LOCK} ({owner}). Wait for it; remove the folder only if you '
+                     'are sure no generation is running.')
+        open(os.path.join(LOCK, 'owner'), 'w').write(f'{self.what}, pid {os.getpid()}, since {now()}')
+        f = free_gb()
+        if f < self.t.get('start_free_gb', 20):
+            self.__exit__()
+            sys.exit(f'STOP: {f:.0f} GB available, {self.t.get("start_free_gb", 20)} needed to start {self.what}. '
+                     'Close heavy applications (browser, Blender) and rerun.')
+        return self
+
+    def __exit__(self, *a):
+        shutil.rmtree(LOCK, ignore_errors=True)
+
+
+def guarded(t, log, py, script_name, args, env=None):
+    cmd = [os.path.join(HERE, 'system_guard.sh'), str(t.get('min_free_gb', 6)), log, '--', py,
+           os.path.join(HERE, 'mlx_guard.py'), str(t.get('mlx_limit_gb', 16)), script_name] + args
+    t0 = time.time()
+    r = subprocess.run(cmd, env=env)
+    return r.returncode, round(time.time() - t0, 1)
+
+
+def blender(t, args, log=None):
+    r = subprocess.run([os.path.expanduser(t['blender']), '-b', '--factory-startup'] + args, capture_output=True,
+                       text=True)
+    if log:
+        open(log, 'w').write(r.stdout + r.stderr)
+    if r.returncode != 0 or 'Traceback' in r.stderr:
+        sys.exit(f'STOP: Blender failed ({args[1] if len(args) > 1 else args}); see {log or "its output"}')
+    return r.stdout
+
+
+def blender_file(t, blend, args, log=None):
+    r = subprocess.run([os.path.expanduser(t['blender']), '-b', blend] + args, capture_output=True, text=True)
+    if log:
+        open(log, 'w').write(r.stdout + r.stderr)
+    if 'Traceback' in r.stderr or 'Traceback' in r.stdout:
+        sys.exit(f'STOP: Blender failed on {blend}; see {log or "its output"}')
+    return r.stdout
+
+
+def subject_luminance(t, path, alpha=True):
+    """Mean linear luminance of the subject in an RGBA image, inside its alpha (a threshold on brightness took the
+    lookdev's near-black background for subject and drove the exposure the wrong way). Through Blender's image API."""
+    code = f'''
+import bpy, numpy as np
+im = bpy.data.images.load({json.dumps(os.path.abspath(path))})
+im.colorspace_settings.name = 'sRGB'
+px = np.array(im.pixels[:], np.float32).reshape(-1, 4)
+lin = np.where(px[:, :3] <= 0.04045, px[:, :3] / 12.92, ((px[:, :3] + 0.055) / 1.055) ** 2.4)   # (8-bit pixels stay sRGB-encoded)
+lum = 0.2126 * lin[:, 0] + 0.7152 * lin[:, 1] + 0.0722 * lin[:, 2]
+mask = px[:, 3] > 0.5
+print('SUBJECT_LUM', float(lum[mask].mean()) if mask.any() else 0.0)
+'''
+    out = blender(t, ['--python-expr', code])
+    return float(next(l.split()[-1] for l in out.splitlines() if l.startswith('SUBJECT_LUM')))
+
+
+def side_by_side(t, images, out, height=720):
+    """A board of images side by side, through Blender's image API (no other dependency)."""
+    code = f'''
+import bpy, numpy as np
+ims = {json.dumps(images)}
+H = {height}
+tiles = []
+for p in ims:
+    im = bpy.data.images.load(p)
+    w = int(im.size[0] * H / im.size[1])
+    im.scale(w, H)
+    tiles.append(np.array(im.pixels[:], np.float32).reshape(H, w, 4))
+W = sum(x.shape[1] for x in tiles)
+board = np.concatenate(tiles, 1)
+o = bpy.data.images.new('b', W, H)
+o.pixels[:] = board.ravel()
+o.filepath_raw = {json.dumps(os.path.abspath(out))}
+o.file_format = 'PNG'
+o.save()
+'''
+    blender(t, ['--python-expr', code])
+
+
+def stage_new(a, t):
+    work = os.path.abspath(a.work)
+    os.makedirs(work, exist_ok=True)
+    st = load_state(work)
+    shutil.copy(a.brief, os.path.join(work, 'brief.json'))
+    out = os.path.join(work, 'concepts')
+    with Heavy('concept images', t):
+        t0 = time.time()
+        r = subprocess.run([os.path.join(os.path.expanduser(t['trellis']), '.venv', 'bin', 'python'),
+                            os.path.join(HERE, 'concept_sheet.py'), os.path.join(work, 'brief.json'), out,
+                            '--flux', os.path.expanduser(t['flux']), '--trellis-python',
+                            os.path.join(os.path.expanduser(t['trellis']), '.venv', 'bin', 'python'),
+                            '--mlx-limit', str(t.get('mlx_limit_gb', 16)), '--min-free', str(t.get('min_free_gb', 6))])
+    if r.returncode != 0:
+        sys.exit('STOP: concept generation failed; see the logs in ' + out)
+    rep = json.load(open(os.path.join(out, 'concepts.json')))
+    ok = [f"{i['key']}-s{i['seed']}" for i in rep['images'] if i['ok']]
+    note(st, 'gate-A', seconds=round(time.time() - t0), sheet=os.path.join(out, 'sheet.png'), usable=ok)
+    save_state(work, st)
+    print(f'GATE A: show {os.path.join(out, "sheet.png")} to the user. Usable for 3D: {", ".join(ok)}.\n'
+          f'Then: first_render.py choose {a.work} <key-seed> [--edit "<one change>"]')
+
+
+def stage_choose(a, t):
+    work = os.path.abspath(a.work)
+    st = load_state(work)
+    brief = json.load(open(os.path.join(work, 'brief.json')))
+    cdir = os.path.join(work, 'concepts')
+    src = os.path.join(cdir, f'{a.pick}.png')
+    if not os.path.exists(src):
+        sys.exit(f'STOP: no concept {a.pick} in {cdir}')
+    tpy = os.path.join(os.path.expanduser(t['trellis']), '.venv', 'bin', 'python')
+    if a.edit:
+        n = 1 + sum(1 for f in os.listdir(cdir) if f.startswith(a.pick + '-e') and f.endswith('.png') and 'rgba' not in f and 'alpha' not in f)
+        dst = os.path.join(cdir, f'{a.pick}-e{n}.png')
+        env = dict(os.environ, HF_HOME=os.path.join(os.path.expanduser(t['flux']), 'hf'), HF_HUB_OFFLINE='1')
+        fpy = os.path.join(os.path.expanduser(t['flux']), '.venv', 'bin', 'python')
+        prompt = (f'the same object, but {a.edit}; keep everything else identical, same view, '
+                  'plain pure black background')
+        with Heavy('concept edit', t):
+            code, sec = guarded(t, dst[:-4] + '.log', fpy, 'mflux-generate-flux2-edit',
+                                ['--model', 'flux2-klein-4b', '-q', '8', '--image-paths', src, '--prompt', prompt,
+                                 '--width', '1024', '--height', '1024', '--seed', str(a.seed or 7), '--output', dst], env)
+        if code != 0:
+            sys.exit(f'STOP: the edit failed (exit {code}); see {dst[:-4]}.log')
+        note(st, 'gate-A', edit=a.edit, of=a.pick, image=dst, seconds=sec)
+        save_state(work, st)
+        print(f'GATE A (edit): show {dst} next to {src}. Then: choose {a.work} {a.pick}-e{n}')
+        return
+
+    # 3. the cut and its checks
+    gdir = os.path.join(work, '3d')
+    os.makedirs(gdir, exist_ok=True)
+    rgba = os.path.join(gdir, 'concept-rgba.png')
+    r = subprocess.run([tpy, os.path.join(HERE, 'concept_alpha.py'), src, rgba, '--sheet',
+                        os.path.join(gdir, 'alpha-check.png'), '--holes', a.holes or 'none'], capture_output=True, text=True)
+    print(r.stdout.strip())
+    if r.returncode != 0:
+        sys.exit(f'STOP at the cut: {r.stdout.strip()}\nLook at {gdir}/alpha-check.png; pick another concept or '
+                 'regenerate with more margin.')
+    # 4. image to 3D, with a retry on the known export failure
+    kind = brief.get('kind', 'hard')
+    print('3D: about 2 to 4 minutes for a hard object' if kind == 'hard' else
+          '3D: up to 25 minutes for an organic subject (fur, hair), most of it in the export', flush=True)
+    w = os.path.join(os.path.expanduser(t['trellis']), 'weights', 'trellis2-mlx-8bit')
+    glb = os.path.join(gdir, 'model.glb')
+    tries = []
+    for seed in [a.seed or 42, 7, 21][:3]:
+        log = os.path.join(gdir, f'trellis-s{seed}.log')
+        with Heavy('image to 3D', t):
+            code, sec = guarded(t, log, tpy, 'mlx-spatial-trellis2',
+                                ['generate-textured', w, rgba, '--output', glb, '--dino-root', os.path.join(w, 'dinov3'),
+                                 '--pipeline-type', '512', '--seed', str(seed), '--texture-size', '1024',
+                                 '--max-num-tokens', '32768'])
+        txt = open(log).read() if os.path.exists(log) else ''
+        tries.append({'seed': seed, 'exit': code, 'seconds': sec})
+        if code == 0 and os.path.exists(glb):
+            break
+        if 'chart_ids' in txt:
+            print(f'export failed with seed {seed} (chart_ids): retrying with another seed', flush=True)
+            continue
+        sys.exit(f'STOP: image to 3D failed (exit {code}); see {log}')
+    if not os.path.exists(glb):
+        sys.exit('STOP: image to 3D failed on three seeds')
+    # 5. clay views next to the concept
+    blend = os.path.join(gdir, 'model.blend')
+    blender(t, ['--python', os.path.join(HERE, 'blender_import_glb.py'), '--', glb, blend], os.path.join(gdir, 'import.log'))
+    clay = os.path.join(gdir, 'clay')
+    blender_file(t, blend, ['--python', os.path.join(SCRIPTS, 'blender_clay_views.py'), '--', '--out', clay,
+                            '--size', '900x900', '--lens', '85'], os.path.join(gdir, 'clay.log'))
+    board = os.path.join(work, 'gate-B.png')
+    side_by_side(t, [src] + [os.path.join(clay, f'clay-{v}.png') for v in ('front', 'three_quarter', 'side')], board)
+    note(st, 'gate-B', concept=a.pick, glb=glb, tries=tries, board=board)
+    save_state(work, st)
+    print(f'GATE B: show {board} (concept, then the clay from three views). If a part came out wrong, try another '
+          f'seed: choose {a.work} {a.pick} --seed 11. Then: material {a.work} --plan plan.json')
+
+
+def stage_material(a, t):
+    work = os.path.abspath(a.work)
+    st = load_state(work)
+    brief = json.load(open(os.path.join(work, 'brief.json')))
+    gdir, mdir = os.path.join(work, '3d'), os.path.join(work, 'material')
+    zdir = os.path.join(mdir, 'zones')
+    os.makedirs(zdir, exist_ok=True)
+    plan = os.path.join(mdir, 'plan.json')
+    if a.plan:
+        shutil.copy(a.plan, plan)
+    elif 'plan' in brief:
+        json.dump(brief['plan'], open(plan, 'w'), indent=1)
+    else:
+        sys.exit('STOP: no material plan (--plan plan.json, or "plan" in the brief); see material_zones.py')
+    glb = os.path.join(gdir, 'model.glb')
+    tpy = os.path.join(os.path.expanduser(t['trellis']), '.venv', 'bin', 'python')
+    blender(t, ['--python', os.path.join(HERE, 'blender_bake_surface.py'), '--', glb, zdir], os.path.join(mdir, 'bake.log'))
+    r = subprocess.run([tpy, os.path.join(HERE, 'material_zones.py'), glb, plan, zdir], capture_output=True, text=True)
+    print(r.stdout.strip())
+    if r.returncode != 0:
+        sys.exit('STOP: material zones failed:\n' + r.stderr[-800:])
+    if any(z.get('paint') for z in json.load(open(plan))['zones']):
+        blender(t, ['--python', os.path.join(HERE, 'blender_paint_zone.py'), '--', glb, plan, zdir],
+                os.path.join(mdir, 'paint.log'))
+    concept = next((e['concept'] for e in reversed(st['log']) if 'concept' in e), None)
+    cpath = os.path.join(work, 'concepts', f'{concept}.png') if concept else None
+    blender(t, ['--python', os.path.join(HERE, 'blender_zone_board.py'), '--', glb, zdir, os.path.join(mdir, 'zone-board.png')]
+            + (['--concept', cpath] if cpath else []), os.path.join(mdir, 'board.log'))
+    blend = os.path.join(gdir, 'model.blend')
+    # exposure matched to the chosen concept: the hero rig was calibrated on a near-black glossy mask, and a lighter
+    # matter (a bronze bell, a porcelain bust) burnt out; no formula on the zones held for every subject. Two small
+    # previews measure the subject's mean linear luminance against the concept's (inside its alpha), in stops.
+    exp = 0.0
+    if a.exposure is not None:
+        exp = a.exposure
+    elif cpath:
+        rgba = os.path.join(gdir, 'concept-rgba.png')
+        target = subject_luminance(t, rgba)
+        for k in range(3):
+            prev = os.path.join(mdir, f'exposure-preview-{k}.png')
+            blender_file(t, blend, ['--python', os.path.join(SCRIPTS, 'blender_hero_lookdev.py'), '--', '--out', prev,
+                                    '--plan', zdir, '--view', 'three_quarter', '--size', '320x320', '--samples', '16',
+                                    '--frame', '0.8', '--exposure', str(exp), '--alpha', '1'], os.path.join(mdir, 'exposure.log'))
+            got = subject_luminance(t, prev)
+            step = math.log2(max(target, 1e-4) / max(got, 1e-4))
+            exp = round(max(-5.0, min(2.0, exp + step)), 2)
+            print(f'EXPOSURE concept {target:.3f}, preview {got:.3f}: {exp:+.2f} stops', flush=True)
+            if abs(step) < 0.2:
+                break
+    heroes = []
+    for v in ('front', 'three_quarter'):
+        out = os.path.join(mdir, f'hero-{v}.png')
+        blender_file(t, blend, ['--python', os.path.join(SCRIPTS, 'blender_hero_lookdev.py'), '--', '--out', out,
+                                '--plan', zdir, '--view', v, '--size', '1280x1280', '--samples', '128', '--frame', '0.8',
+                                '--exposure', str(exp)], os.path.join(mdir, f'hero-{v}.log'))
+        heroes.append(out)
+    board = os.path.join(work, 'first-render.png')
+    side_by_side(t, ([cpath] if cpath else []) + heroes, board, 900)
+    note(st, 'material', plan=plan, zones=zdir, heroes=heroes, exposure=exp, board=board)
+    save_state(work, st)
+    print(f'FIRST RENDER: {board} (concept, hero front, hero three-quarters). Zones on the model: '
+          f'{os.path.join(mdir, "zone-board.png")}. A material wrong: fix the plan (hint, look, where, paint) and rerun.')
+
+
+def stage_export(a, t):
+    work = os.path.abspath(a.work)
+    st = load_state(work)
+    os.makedirs(a.to, exist_ok=True)
+    zdir = os.path.join(work, 'material', 'zones')
+    shutil.copy(os.path.join(work, '3d', 'model.glb'), os.path.join(a.to, 'model.glb'))
+    for f in os.listdir(zdir):
+        if f.endswith(('.png', '.json')) and not f.startswith(('position', 'bbox')):
+            shutil.copy(os.path.join(zdir, f), os.path.join(a.to, f))
+    shutil.copy(os.path.join(HERE, 'looks.json'), os.path.join(a.to, 'looks.json'))
+    if a.flex:
+        shutil.copy(a.flex, os.path.join(a.to, 'flex.json'))
+    note(st, 'exported', to=os.path.abspath(a.to))
+    save_state(work, st)
+    print(f'EXPORTED to {a.to}: load it with scripts/three/zone-material.js (and flex.js for moving regions); '
+          'compare the engine still with the hero still at the same framing.')
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('--tools', default='~/.config/3d-model-skill/tools.json')
+    sub = ap.add_subparsers(dest='cmd', required=True)
+    p = sub.add_parser('new'); p.add_argument('work'); p.add_argument('--brief', required=True)
+    p = sub.add_parser('choose'); p.add_argument('work'); p.add_argument('pick'); p.add_argument('--edit')
+    p.add_argument('--holes'); p.add_argument('--seed', type=int)
+    p = sub.add_parser('material'); p.add_argument('work'); p.add_argument('--plan')
+    p.add_argument('--exposure', type=float, help='stops; default: matched to the concept')
+    p = sub.add_parser('export'); p.add_argument('work'); p.add_argument('--to', required=True); p.add_argument('--flex')
+    p = sub.add_parser('status'); p.add_argument('work')
+    a = ap.parse_args()
+    if a.cmd == 'status':
+        st = load_state(os.path.abspath(a.work))
+        print(json.dumps(st, indent=1, ensure_ascii=False))
+        return
+    t = tools(a.tools)
+    {'new': stage_new, 'choose': stage_choose, 'material': stage_material, 'export': stage_export}[a.cmd](a, t)
+
+
+if __name__ == '__main__':
+    main()
