@@ -41,11 +41,16 @@ for o in meshes:
                 if n.type == 'TEX_IMAGE' and n.image and any(l.to_socket.name == 'Base Color' for l in n.outputs['Color'].links):
                     tex_nodes.append((m, n))
 albedo = tex_nodes[0][1].image
+if os.path.exists(os.path.join(zdir, 'albedo-proj.png')):
+    albedo = bpy.data.images.load(os.path.abspath(os.path.join(zdir, 'albedo-proj.png')))
 zid = bpy.data.images.load(os.path.join(zdir, 'zone-id.png'))
 mixed = bpy.data.images.new('mixed', albedo.size[0], albedo.size[1])
 import numpy as np  # noqa: E402
 a = np.array(albedo.pixels[:]).reshape(-1, 4)
 z = np.array(zid.pixels[:]).reshape(-1, 4)
+if len(a) != len(z):
+    zid.scale(albedo.size[0], albedo.size[1])
+    z = np.array(zid.pixels[:]).reshape(-1, 4)
 if len(a) == len(z):
     mixed.pixels[:] = (0.45 * a + 0.55 * z).ravel()
 else:

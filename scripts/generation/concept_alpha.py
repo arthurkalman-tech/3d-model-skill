@@ -30,7 +30,11 @@ from scipy import ndimage
 
 def cut(rgb, low, high, holes='none'):
     m = rgb.max(-1).astype(np.float32)
-    zeros = ndimage.uniform_filter((m == 0).astype(np.float32), size=9)
+    # the background's own level: a generated black is exact zeros, an edited one is 1 or 2 (image edits add a little
+    # noise; with exact zeros required, an edited concept failed as "100 % subject")
+    edge = np.concatenate([m[:4].ravel(), m[-4:].ravel(), m[:, :4].ravel(), m[:, -4:].ravel()])
+    floor_ = float(np.percentile(edge, 95))
+    zeros = ndimage.uniform_filter((m <= floor_).astype(np.float32), size=9)
     dark = (m < low) & (zeros > 0.8)
     lab, n = ndimage.label(dark)
     border = set(np.unique(np.concatenate([lab[0], lab[-1], lab[:, 0], lab[:, -1]])).tolist()) - {0}

@@ -376,5 +376,18 @@
    0.45,
    0.5
   ]
+ },
+ "nacre": {
+  "base": "albedo",
+  "saturation": 1.1,
+  "value": 1.15,
+  "rough": [
+   0.12,
+   0.3
+  ],
+  "metal": 0.3,
+  "coat": 0.7,
+  "coat_rough": 0.04,
+  "thin_film": 420
  }
 }

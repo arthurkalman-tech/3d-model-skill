@@ -377,6 +377,9 @@ if opts.get('plan'):                                   # (--plan zones_dir: a ge
         _albedo = next((n.image for m in o.data.materials if m and m.use_nodes for n in m.node_tree.nodes
                         if n.type == 'TEX_IMAGE' and n.image
                         and any(l.to_socket.name == 'Base Color' for l in n.outputs['Color'].links)), None)
+        _proj = _os.path.join(_os.path.abspath(opts['plan']), 'albedo-proj.png')
+        if _os.path.exists(_proj):
+            _albedo = bpy.data.images.load(_proj, check_existing=True)
         zone_material.apply(o, opts['plan'], H)
         # strands on the zones that ask for them (`"fur": {...}` in the plan; see zone_fur.py)
         if not opts.get('nofur'):

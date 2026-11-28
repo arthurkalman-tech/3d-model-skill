@@ -17,11 +17,16 @@ plan.json:
     ]}
 
 - `hint`: the zone's colour in the concept, linear-ish 0-1 RGB (eyeballed is fine). Hints are starting points: the
-  centres move to the texture's real colours (k-means), unless `"fixed": true` (keep a small zone, such as a glowing
-  core, from being swallowed by a large neighbour).
+  centres move to the texture's real colours (k-means), unless `"fixed": true`: the centre is then snapped once to
+  the texture's colours of the hint's hue and kept there (a small saturated zone, such as glowing dots, otherwise
+  drifts towards its pale neighbours and swallows them).
 - `metal`: 0 or 1 when the zone is clearly metal or not. Used only when the texture's metal map is informative
   (two clear groups); on the test models it was on a bust, and uniform (all metal) on a mask.
 - `look`: the material preset; see `references/generation.md`. Other keys are passed through to the material.
+- `spots`: {"contrast": 0.12, "sigma": 5, "min_value": 0.5, "grow": 3, "source": "albedo" | "cavity"}: small details
+  standing out from their surroundings by `contrast` (value minus its blur over `sigma` texels): glowing dots, studs,
+  rivets. `"source": "cavity"` looks for bumps in the baked cavity map instead of bright dots in the texture. They override the
+  colour zones.
 - `paint`: the zone is not in the texture (a glowing core the image-to-3D model rendered dark): it is painted from a
   view instead, by `blender_paint_zone.py`, and skipped here.
 - `where`: where the zone is, in the coordinates of the zone board's front tile (0-1 from its top-left corner):
@@ -29,6 +34,9 @@ plan.json:
   distance (`strength`, default 200: 5 % of the tile outside costs as much as 10 colour units). Needs `position.png`
   from `blender_bake_surface.py`. On a creature head, colour alone put the white muzzle with the bone antlers and
   part of the antlers with the moss; a box above the ears for the antlers settled it.
+- `snap_chroma` (default 0.25): the hint snaps to texels of the same hue with at least this share of its chroma.
+  Raise it (0.7) for a small saturated zone among pale ones of a close hue (cyan glowing dots on teal-tinted
+  nacre: at 0.25 the dots' zone took half the fish).
 - `lightness_weight` (top level, default 0.35): how much lightness counts against hue and chroma.
 
 Writes `zone-<name>.png` (8-bit masks, soft at the borders), `zone-id.png` (one colour per zone, for the board),
@@ -84,8 +92,19 @@ def main():
     glb, plan_path, out = sys.argv[1:4]
     os.makedirs(out, exist_ok=True)
     plan = json.load(open(plan_path))
-    zones = [z for z in plan['zones'] if not z.get('paint')]   # painted zones come from blender_paint_zone.py
+    for f in os.listdir(out):                     # (zones of an earlier plan would be exported with the new ones)
+        if f.startswith('zone-') and f.endswith('.png'):
+            os.remove(os.path.join(out, f))
+    zones = [z for z in plan['zones'] if not z.get('paint') and not z.get('spots')]   # painted: blender_paint_zone.py
+    spot_zones = [z for z in plan['zones'] if z.get('spots')]
     albedo, mr = glb_textures(glb)
+    # the concept projected onto the model (blender_concept_camera.py --project): sharper and truer on the faces the
+    # concept saw; same UVs, so the zones found in it fit the model's texture as well
+    proj = os.path.join(out, 'albedo-proj.png')
+    if os.path.exists(proj):
+        albedo = Image.open(proj)
+        if mr is not None and mr.size != albedo.size:
+            mr = mr.resize(albedo.size, Image.BILINEAR)
     albedo.convert('RGB').save(os.path.join(out, 'albedo.png'))
     rgb = np.asarray(albedo.convert('RGB')).astype(np.float32) / 255
     h, w = rgb.shape[:2]
@@ -121,7 +140,10 @@ def main():
             sys.exit('a zone has "where": bake position.png first (blender_bake_surface.py model.glb ' + out + ')')
         bb = json.load(open(box_path))
         lo, hi = np.array(bb['lo']), np.array(bb['hi'])
-        P = lo + np.asarray(Image.open(pos_path).convert('RGB')).reshape(-1, 3) / 255.0 * (hi - lo)
+        pim = Image.open(pos_path).convert('RGB')
+        if pim.size != (w, h):
+            pim = pim.resize((w, h), Image.NEAREST)        # (the projected albedo can be larger than the bakes)
+        P = lo + np.asarray(pim).reshape(-1, 3) / 255.0 * (hi - lo)
         Cc, S = (lo + hi) / 2, 2.1 * np.linalg.norm(hi - lo) / 2
         tu, tv = (P[:, 0] - Cc[0]) / S + 0.5, 0.5 - (P[:, 2] - Cc[2]) / S
         for k, z in enumerate(zones):
@@ -144,7 +166,7 @@ def main():
     chroma = np.hypot(lab_all[:, 1], lab_all[:, 2])
     hue = np.degrees(np.arctan2(lab_all[:, 2], lab_all[:, 1]))
     for k, z in enumerate(zones):
-        if fixed[k] or 'hint' not in z:
+        if 'hint' not in z:
             continue
         hl = srgb_to_lab(np.array(z['hint'], np.float32))
         hc = float(np.hypot(hl[1], hl[2]))
@@ -152,14 +174,15 @@ def main():
             continue
         hh = float(np.degrees(np.arctan2(hl[2], hl[1])))
         dh = np.abs((hue - hh + 180) % 360 - 180)
-        cand = (dh < 25) & (chroma > max(6.0, 0.25 * hc))
+        cand = (dh < 25) & (chroma > max(6.0, float(z.get('snap_chroma', 0.25)) * hc))
         if z.get('where'):
             cand &= pen[:, k] == 0          # (inside the zone's region only: a crown's gold had snapped onto olive moss)
         if cand.mean() >= 0.001:
             C[k] = X[cand].mean(0)
             z['snapped'] = round(float(cand.mean()), 4)
     rng = np.random.default_rng(0)
-    pick = rng.choice(len(X), size=min(len(X), 250000), replace=False)
+    valid = np.flatnonzero(rgb.reshape(-1, 3).max(1) > 0)           # (exact black: texels outside the UV islands)
+    pick = rng.choice(valid, size=min(len(valid), 250000), replace=False)
     sample, spen = X[pick], pen[pick]
     for _ in range(15):
         d = ((sample[:, None, :] - C[None]) ** 2).sum(-1) + spen
@@ -185,6 +208,41 @@ def main():
         report.append(dict(z, share=round(float((ids == k).mean()), 4), texture_colour=colour,
                            id_colour=PALETTE[k % len(PALETTE)]))
         print(f'ZONE {z["name"]:<12} {(ids == k).mean():6.1%} of the texture, texture colour {colour}', flush=True)
+    # spot zones: small details brighter than their surroundings (glowing dots, studs, rivets), found by local
+    # contrast in the albedo's value, not by colour (a deep-sea fish's pale glowing dots had the same pastel hues as
+    # its iridescent scales: by colour, the "spots" zone took the whole head). They override the colour zones.
+    from scipy import ndimage as _nd
+    V = rgb.max(-1)
+    for j, z in enumerate(spot_zones):
+        sp = z['spots']
+        src = V
+        if sp.get('source') == 'cavity':
+            # bumps sculpted by the image-to-3D model: peaks of the baked cavity (Pointiness) map
+            cp = os.path.join(out, 'cavity.png')
+            if not os.path.exists(cp):
+                sys.exit('a spots zone uses the cavity: bake it first (blender_bake_surface.py)')
+            src = np.asarray(Image.open(cp).convert('L')).astype(np.float32) / 255
+            if src.shape != V.shape:
+                src = np.asarray(Image.open(cp).convert('L').resize((V.shape[1], V.shape[0]))).astype(np.float32) / 255
+        hp = src - _nd.gaussian_filter(src, float(sp.get('sigma', 5)))
+        c0 = float(sp.get('contrast', 0.12))
+        m = np.clip((hp - c0) / (0.5 * c0), 0, 1)
+        if sp.get('min_value'):
+            m *= src > float(sp['min_value'])
+        m = _nd.binary_opening(m > 0.5, iterations=1).astype(np.float32) * m
+        if sp.get('grow'):
+            # the texture's dots can be smaller than the bumps the model sculpted under them: widen them, softly
+            g = int(sp['grow'])
+            core = _nd.binary_dilation(m > 0.5, iterations=g)
+            m = np.maximum(m, _nd.gaussian_filter(core.astype(np.float32), g / 2) * core)
+        k = len(zones) + j
+        Image.fromarray((m * 255 + 0.5).astype(np.uint8), 'L').save(os.path.join(out, f'zone-{z["name"]}.png'))
+        for i2, z2 in enumerate(zones):
+            p2 = np.asarray(Image.open(os.path.join(out, f'zone-{z2["name"]}.png'))).astype(np.float32) / 255
+            Image.fromarray(((p2 * (1 - m)) * 255 + 0.5).astype(np.uint8), 'L').save(os.path.join(out, f'zone-{z2["name"]}.png'))
+        idimg[m > 0.5] = PALETTE[k % len(PALETTE)]
+        report.append(dict(z, share=round(float((m > 0.5).mean()), 4), id_colour=PALETTE[k % len(PALETTE)]))
+        print(f'ZONE {z["name"]:<12} {(m > 0.5).mean():6.1%} of the texture (spots, by local contrast)', flush=True)
     Image.fromarray(idimg).save(os.path.join(out, 'zone-id.png'))
     json.dump({'zones': report, 'metal_map_used': bool(metal_w), 'size': [w, h]},
               open(os.path.join(out, 'zones.json'), 'w'), indent=1)

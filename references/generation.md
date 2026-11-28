@@ -237,6 +237,13 @@ out as silver plastic, the bronze washed out. So the material is rebuilt, zone b
    (`exposure.json`). For the engine, bake the cavity term (`blender_bake_surface.py`) and build the same material
    with `scripts/three/zone-material.js`.
 
+**The concept projected onto the model.** `blender_concept_camera.py` finds the concept's camera on the generated model
+(the view whose silhouette matches the concept's alpha: IoU 0.82 to 0.93 on four models, in seconds) and projects
+the concept's pixels into a 2048 texture on the faces the concept saw (`albedo-proj.png`); `first_render.py` does it
+by default, and every later step uses that texture. Sharper and truer than the generated 1024 texture: a marble
+bust's cracks, a fish's glowing dots, a dragon-turtle's scales. Not for openwork thinner than the alignment error
+(a lantern's lattice got streaks): `material --no-projection`.
+
 What else a plan can carry, each tested on the bench of six first renders:
 
 - **Real fur**: `"fur": {"length": 0.03, "density": 120000, "comb": 0.65, "saturation": 0.45, "avoid": [...],
@@ -251,6 +258,12 @@ What else a plan can carry, each tested on the bench of six first renders:
 - **The rim's colour**: `"accent": [r, g, b]` (default warm orange; a cool one for a grey wolf).
 - **Zones that must stay in a region**: `"where"` (gold only on a crown: by colour alone it took the moss in the
   cracks of a marble bust).
+- **Small saturated zones among pale ones** (cyan dots on teal-tinted nacre): `"fixed": true` and
+  `"snap_chroma": 0.75`, or `"spots"` (by local contrast in the texture or in the cavity map) for studs and dots.
+- **Simple plans win on organic subjects**: a dragon-turtle read best with the projected texture as it is
+  (`"look": "albedo"`) and only horns, moss and roots as zones, each held to its region; a full skin/stone/moss
+  plan split its face between three close colours.
+- **Pale reflective matter** (nacre) needs `"reflect_env": 0.8` in the plan: at the default 0.15 it stayed dark grey.
 - **Chrome and silver** are rendered with `--reflect_env` (set by `first_render.py`): a light studio seen only in
   reflections; in the black world they reflected black.
 
@@ -304,6 +317,12 @@ a minute; the engine still matched the hero still.
   the EU), facial expressions, cloth.
 
 ## What is still weak
+
+- Measured on the bench of six first renders (helmet, lantern, marble bust, porcelain armour bust, dragon-turtle,
+  deep-sea fish), after one to six material passes each: all six read as their concept in Blender and in the engine;
+  thin dark strands (a dragon-turtle's root beard) stayed darker than the concept through two material changes and a
+  fill light; the generated hands-on detail (painted roses, the fine pattern of a porcelain armour) is softer than
+  the concept where the concept did not see it.
 
 - An emissive core in the concept (a glowing slit) did not survive in the generated texture: paint it (see above).
 - Leaf edges came out slightly irregular, and metal inlays a uniform gold.

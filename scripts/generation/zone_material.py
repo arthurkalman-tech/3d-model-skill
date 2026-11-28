@@ -91,6 +91,9 @@ def apply(obj, zdir, height, looks_path=None):
                     albedo = n.image
                 elif n.image.colorspace_settings.name == 'Non-Color' or to & {'Roughness', 'Metallic', 'Color'}:
                     mr = mr or n.image
+    proj = os.path.join(os.path.abspath(zdir), 'albedo-proj.png')
+    if os.path.exists(proj):                      # (the concept projected onto the model, see blender_concept_camera.py)
+        albedo = bpy.data.images.load(proj, check_existing=True)
     m = bpy.data.materials.new('zones')
     m.use_nodes = True
     nt = m.node_tree

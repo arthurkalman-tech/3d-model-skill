@@ -34,7 +34,11 @@ const LOOK_KEYS = ['base', 'albedo_mix', 'saturation', 'value', 'rough', 'metal'
 
 export async function zoneMaterial({ mesh, dir, zones, looks }) {
   const src = mesh.material;
-  const A = texture(src.map).rgb;                                   // generated albedo (glTF UVs, flipY false)
+  // the concept projected onto the model when present (albedo-proj.png, blender_concept_camera.py), else the generated
+  // albedo (glTF UVs, flipY false)
+  let albedoTex = src.map;
+  try { albedoTex = await load(dir + 'albedo-proj.png', true, false); } catch { /* none: the generated texture */ }
+  const A = texture(albedoTex).rgb;
   const MR = src.metalnessMap ? texture(src.metalnessMap) : null;   // G roughness, B metal
   let cavTex = null;
   try { cavTex = await load(dir + 'cavity.png', false, false); } catch { /* no cavity map: flat */ }
@@ -130,6 +134,6 @@ export async function zoneMaterial({ mesh, dir, zones, looks }) {
   }
   mat.userData.zoneParams = P;     // (the blended parameters, for debug views)
   mat.userData.emissionGain = gains;
-  mat.userData.albedoMap = src.map;     // (for fur-shells.js)
+  mat.userData.albedoMap = albedoTex;     // (for fur-shells.js)
   return mat;
 }

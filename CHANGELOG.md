@@ -31,6 +31,10 @@
   plan (a light inside a lantern, the rim's colour), written to exposure.json for the engine.
 - Fixed: the cavity map and painted masks were baked gamma-encoded and read as linear in the engine (worn edges
   covered a whole helmet); zone hints snap to colours inside their own region.
+- `blender_concept_camera.py`: the concept's camera found by silhouette, and the concept projected onto the model
+  (2048), used by default; `spots` zones, `snap_chroma`, fixed zones snapped then held, `reflect_env` in a plan,
+  `nacre`; `concept_alpha.py` accepts an edited concept's near-black background.
+- The bench of six first renders, end to end, Blender and engine, with live clips.
 - Life: `scripts/three/flex.js` (regions that bend: petals, pendants, a jaw), `blender_split_parts.py`,
   `blender_head_turn.py` (a generated bust turns its head on automatic weights, no retopology needed).
 

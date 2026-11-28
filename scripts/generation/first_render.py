@@ -271,6 +271,18 @@ def stage_material(a, t):
     glb = os.path.join(gdir, 'model.glb')
     tpy = os.path.join(os.path.expanduser(t['trellis']), '.venv', 'bin', 'python')
     blender(t, ['--python', os.path.join(HERE, 'blender_bake_surface.py'), '--', glb, zdir], os.path.join(mdir, 'bake.log'))
+    # the concept projected onto the model, on the faces it saw (sharper and truer than the generated texture)
+    rgba = os.path.join(gdir, 'concept-rgba.png')
+    if a.no_projection:
+        # (openwork thinner than the projection's alignment error, a lantern's lattice, got streaks: keep the
+        # generated texture there)
+        for f in ('albedo-proj.png', 'camera.json', 'camera-check.png'):
+            if os.path.exists(os.path.join(zdir, f)):
+                os.remove(os.path.join(zdir, f))
+    if os.path.exists(rgba) and not a.no_projection:
+        o = blender(t, ['--python', os.path.join(HERE, 'blender_concept_camera.py'), '--', glb, rgba, zdir, '--project', '2048'],
+                    os.path.join(mdir, 'projection.log'))
+        print(next((l for l in o.splitlines() if l.startswith('CAMERA')), 'CAMERA ?'), flush=True)
     r = subprocess.run([tpy, os.path.join(HERE, 'material_zones.py'), glb, plan, zdir], capture_output=True, text=True)
     print(r.stdout.strip())
     if r.returncode != 0:
@@ -288,8 +300,11 @@ def stage_material(a, t):
     heroes, exp = [], a.exposure
     rgba = os.path.join(gdir, 'concept-rgba.png')
     # chrome, silver and polished metal need a light studio to reflect (in the black world they came out dark)
-    MIRRORS = {'chrome', 'silver', 'steel', 'pearl-metal'}
+    MIRRORS = {'chrome', 'silver', 'steel', 'pearl-metal', 'nacre'}
     renv = 0.15 if any(z.get('look') in MIRRORS for z in json.load(open(plan))['zones']) else 0.0
+    # (a pale, mostly reflective surface such as nacre needs more: at 0.15 a nacre fish stayed dark grey, its look
+    # driven by the rim's highlights; the plan can set it, "reflect_env": 0.8)
+    renv = float(json.load(open(plan)).get('reflect_env', renv))
     # a light inside the subject (a lantern's flame, a glowing cavity): "inner": [r, g, b, energy] in the plan
     inner = json.load(open(plan)).get('inner')
     inner_args = ['--inner', ','.join(str(x) for x in inner)] if inner else []
@@ -325,7 +340,7 @@ def stage_export(a, t):
     zdir = os.path.join(work, 'material', 'zones')
     shutil.copy(os.path.join(work, '3d', 'model.glb'), os.path.join(a.to, 'model.glb'))
     for f in os.listdir(zdir):
-        if f.endswith(('.png', '.json')) and not f.startswith(('position', 'bbox')):
+        if f.endswith(('.png', '.json')) and not f.startswith(('position', 'bbox', 'camera-check', 'albedo.png')):
             shutil.copy(os.path.join(zdir, f), os.path.join(a.to, f))
     shutil.copy(os.path.join(HERE, 'looks.json'), os.path.join(a.to, 'looks.json'))
     if a.flex:
@@ -345,6 +360,7 @@ def main():
     p.add_argument('--holes'); p.add_argument('--seed', type=int)
     p = sub.add_parser('material'); p.add_argument('work'); p.add_argument('--plan')
     p.add_argument('--exposure', type=float, help='stops; default: matched to the concept')
+    p.add_argument('--no-projection', action='store_true', help='keep the generated texture only')
     p = sub.add_parser('export'); p.add_argument('work'); p.add_argument('--to', required=True); p.add_argument('--flex')
     p = sub.add_parser('status'); p.add_argument('work')
     a = ap.parse_args()
