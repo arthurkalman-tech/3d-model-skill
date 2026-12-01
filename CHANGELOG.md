@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.1 - 2026-12-01
 
 - The concept's camera refined on the model's own texture, edge for edge, after the silhouette fit: a hooded old
   man fitted at IoU 0.964 was 8 degrees off in pitch, his concept's eyes on his eyelids and the eye domes on his
