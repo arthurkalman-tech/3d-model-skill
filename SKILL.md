@@ -114,7 +114,7 @@ Tools remove known failures; they do not choose a design.
 That is the path that reached the level: four rich directions written as prompts, two seeds each,
 generated locally in about 15 seconds an image; the user picks one, or asks for one change in a
 sentence (an edit, 15 seconds); the image is cut to RGBA and checked; an image-to-3D model turns it into
-a textured 3D model (2 to 4 minutes for a hard object, up to 25 for a furry creature); the skill rebuilds
+a textured 3D model (2 to 11 minutes, longest for fine detail such as grilles and bolts; up to 25 for a furry creature); the skill rebuilds
 its material and light. Scripted
 masks, however clean, were judged "too simple" again and again; the generated mask chosen this way
 was judged "at the level". The model reproduces the richness of the image it is given, so the level is

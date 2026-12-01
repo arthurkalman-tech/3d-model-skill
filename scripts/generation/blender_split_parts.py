@@ -1,7 +1,8 @@
 """Moving parts from a generated model, without cutting: its pieces that were already separate (pendants, loose
 leaves, horns), each with a pivot where it meets the body.
 
-    blender -b --factory-startup --python blender_split_parts.py -- model.glb out_dir/ [--min-verts 400] [--board]
+    blender -b --factory-startup --python blender_split_parts.py -- model.glb out_dir/ [--min-verts 400] [--board] \
+        [--open 25]      (--open: a check render with every part turned that many degrees about its pivot)
 
 A generated GLB is split along its UV seams (thousands of islands, one per texture chart): the vertices are welded
 first (by position), and what is still separate then is a real piece. The largest piece is the body; every other

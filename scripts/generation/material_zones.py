@@ -16,7 +16,10 @@ plan.json:
       {"name": "core",     "hint": [1.00, 0.70, 0.25], "look": "emission", "fixed": true}
     ]}
 
-- `hint`: the zone's colour in the concept, linear-ish 0-1 RGB (eyeballed is fine). Hints are starting points: the
+- `pick`: [[x, y], ...] pixels of the concept image where the zone is (one to five, on its typical shade, not on a
+  highlight): the zone's colour is read there. Preferred to `hint`.
+- `hint`: the zone's colour in the concept, sRGB 0-1 as a colour picker gives it (eyeballed values came out too dark:
+  a helmet's copper hint matched its leather in the texture). Hints are starting points: the
   centres move to the texture's real colours (k-means), unless `"fixed": true`: the centre is then snapped once to
   the texture's colours of the hint's hue and kept there (a small saturated zone, such as glowing dots, otherwise
   drifts towards its pale neighbours and swallows them).
@@ -31,13 +34,23 @@ plan.json:
   view instead, by `blender_paint_zone.py`, and skipped here.
 - `where`: where the zone is, in the coordinates of the zone board's front tile (0-1 from its top-left corner):
   `{"box": [u0, v0, u1, v1]}`, `{"boxes": [[...], [...]]}` or `{"at": [u, v], "radius": r}`. Texels outside pay a penalty growing with their
-  distance (`strength`, default 200: 5 % of the tile outside costs as much as 10 colour units). Needs `position.png`
+  distance (`strength`, default 200: 5 % of the tile outside costs as much as 10 colour units). Simpler: a box read
+  on the concept image itself, in its pixels: `{"concept_box": [x0, y0, x1, y1]}` or `{"concept_boxes": [...]}` (needs
+  the projection's `concept-xy.npy`, made by `first_render.py material`); `"own": true` also keeps the other zones
+  out of those boxes (straps against brass of a close tan). The tile boxes need `position.png`
   from `blender_bake_surface.py`. On a creature head, colour alone put the white muzzle with the bone antlers and
   part of the antlers with the moss; a box above the ears for the antlers settled it.
 - `snap_chroma` (default 0.25): the hint snaps to texels of the same hue with at least this share of its chroma.
   Raise it (0.7) for a small saturated zone among pale ones of a close hue (cyan glowing dots on teal-tinted
   nacre: at 0.25 the dots' zone took half the fish).
+- `"emission": "concept"` (with `pick` or `hint`): the glow's colour and strength are the concept's own, in linear
+  light (`emission_gain`, default 1, scales it); given by hand, `[r, g, b, strength]` renders above 1 as white.
+- `match_on` (top level): the zone the hero still's exposure is matched on (`--match`), when the focal material is
+  a minority of the picture (a face in a black hood came out dull, the hood's median having set the light).
 - `lightness_weight` (top level, default 0.35): how much lightness counts against hue and chroma.
+- `softness` (top level, default 2.5): how soft the masks' borders are (a higher value blends close zones).
+- `"fill": true`: holes inside the zone's patches join it (a glowing dot's white centre has no hue: by colour alone,
+  the dots came out as hollow rings).
 
 Writes `zone-<name>.png` (8-bit masks, soft at the borders), `zone-id.png` (one colour per zone, for the board),
 `albedo.png` and `mr.png` (the textures extracted from the GLB), and `zones.json` (the plan plus each zone's share of
@@ -95,13 +108,32 @@ def main():
     for f in os.listdir(out):                     # (zones of an earlier plan would be exported with the new ones)
         if f.startswith('zone-') and f.endswith('.png'):
             os.remove(os.path.join(out, f))
+    # `"pick": [[x, y], ...]`: the zone's colour read on the concept at these pixels (a 7 x 7 median each), instead of
+    # an eyeballed hint (eyeballed, a helmet's copper came out as dark as its leather, and the leather took the copper)
+    cpath = plan.get('concept')
+    for z in plan['zones']:
+        if z.get('pick'):
+            if not cpath or not os.path.exists(cpath):
+                sys.exit(f'zone {z["name"]} has "pick": the plan needs "concept": <the concept image> (first_render.py '
+                         'material sets it)')
+            cim = np.asarray(Image.open(cpath).convert('RGB')).astype(np.float32) / 255
+            cols = [np.median(cim[max(int(y) - 3, 0):int(y) + 4, max(int(x) - 3, 0):int(x) + 4].reshape(-1, 3), 0)
+                    for x, y in z['pick']]
+            z['hint'] = [round(float(v), 3) for v in np.median(np.array(cols), 0)]
+            print(f'PICK {z["name"]}: hint {z["hint"]} from {len(cols)} concept pixel(s)', flush=True)
+            for (x, y), c in zip(z['pick'], cols):
+                if np.abs(c - np.array(z['hint'])).max() > 0.25:
+                    print(f'  WARN pick {x},{y} of {z["name"]} reads {np.round(c, 2).tolist()}, far from the others '
+                          '(a highlight, a shadow, another material?)', flush=True)
     zones = [z for z in plan['zones'] if not z.get('paint') and not z.get('spots')]   # painted: blender_paint_zone.py
     spot_zones = [z for z in plan['zones'] if z.get('spots')]
     albedo, mr = glb_textures(glb)
     # the concept projected onto the model (blender_concept_camera.py --project): sharper and truer on the faces the
     # concept saw; same UVs, so the zones found in it fit the model's texture as well
     proj = os.path.join(out, 'albedo-proj.png')
+    gen_albedo = None
     if os.path.exists(proj):
+        gen_albedo = albedo
         albedo = Image.open(proj)
         if mr is not None and mr.size != albedo.size:
             mr = mr.resize(albedo.size, Image.BILINEAR)
@@ -111,8 +143,25 @@ def main():
     # lightness weighs less than hue and chroma: a generated texture carries baked light (a near-black glossy
     # surface comes out in dark and light greys), while the hue is what tells gold from obsidian. With plain Lab,
     # the light greys took the gold zone and the gold took the next one.
-    LW = np.array([float(plan.get('lightness_weight', 0.35)), 1.5, 1.5], np.float32)
-    feats = [srgb_to_lab(rgb) * LW]
+    lw = float(plan.get('lightness_weight', 0.35))
+    if 'lightness_weight' not in plan:
+        # two zones without colour that differ only in lightness (white porcelain and black hair): lightness must
+        # count, or the porcelain's grey shading went to the hair (a samurai's face came out black once the concept
+        # was projected over all of it)
+        hl = [srgb_to_lab(np.array(z['hint'], np.float32)) for z in plan['zones'] if 'hint' in z]
+        if any(np.hypot(*a[1:]) < 12 and np.hypot(*b[1:]) < 12 and abs(a[0] - b[0]) > 35
+               for i, a in enumerate(hl) for b in hl[i + 1:]):
+            lw = 0.9
+            print('LIGHTNESS weight 0.9: two zones without colour differ only in lightness', flush=True)
+    LW = np.array([lw, 1.5, 1.5], np.float32)
+    lab_px = srgb_to_lab(rgb)
+    if gen_albedo is not None and plan.get('zones_lightness', 'generated') == 'generated':
+        # the lightness from the generated texture, the hue and chroma from the projected concept: the concept
+        # carries its own light and shade (a samurai's white porcelain went grey on its shaded side, and the black
+        # hair zone took it), the generated texture is nearly unlit; shade changes lightness far more than hue
+        g = np.asarray(gen_albedo.convert('RGB').resize((w, h), Image.BILINEAR)).astype(np.float32) / 255
+        lab_px[..., 0] = srgb_to_lab(g)[..., 0]
+    feats = [lab_px * LW]
     metal_w = 0.0
     if mr is not None:
         mr.convert('RGB').save(os.path.join(out, 'mr.png'))
@@ -135,7 +184,42 @@ def main():
     # the zone board's front tile (0-1 from its top-left corner), from the baked position map
     pen = np.zeros((h * w, len(zones)), np.float32)
     pos_path, box_path = os.path.join(out, 'position.png'), os.path.join(out, 'bbox.json')
-    if any(z.get('where') for z in zones):
+    tile_where = [z for z in zones if z.get('where') and not any(k.startswith('concept_') for k in z['where'])]
+    if any(z.get('where') and any(k.startswith('concept_') for k in z['where']) for z in zones):
+        # a box read on the concept image itself (pixels of the 1024 concept), through the projection's map of where
+        # each texel sits in the concept (concept-xy.npy, from blender_concept_camera.py --project): no board needed
+        # first. Texels the concept did not see are placed by where they project too.
+        xyp = os.path.join(out, 'concept-xy.npy')
+        if not os.path.exists(xyp):
+            sys.exit('a zone has "where": {"concept_box": ...}: project the concept first (blender_concept_camera.py '
+                     '--project, done by first_render.py material)')
+        XY = np.load(xyp)
+        if XY.shape[:2] != (h, w):
+            yi = (np.arange(h) * XY.shape[0] // h)[:, None]
+            xi = (np.arange(w) * XY.shape[1] // w)[None, :]
+            XY = XY[yi, xi]
+        cs = json.load(open(os.path.join(out, 'camera.json')))['concept_size'] if os.path.exists(os.path.join(out, 'camera.json')) else [1024, 1024]
+        cu, cv = XY[..., 0].ravel() * cs[0], XY[..., 1].ravel() * cs[1]
+        for k, z in enumerate(zones):
+            wh = z.get('where') or {}
+            boxes = wh.get('concept_boxes', [wh['concept_box']] if 'concept_box' in wh else [])
+            if not boxes:
+                continue
+            d = np.full(cu.shape, np.inf)
+            for x0, y0, x1, y1 in boxes:
+                d = np.minimum(d, np.hypot(np.maximum(np.maximum(x0 - cu, cu - x1), 0),
+                                           np.maximum(np.maximum(y0 - cv, cv - y1), 0)))
+            # (in concept pixels, default strength 1000: 2 % of a 1024 image outside costs as much as 20 colour units.
+            # At 200, a helmet's glass took the leather straps 20 pixels beside the portholes' boxes)
+            pen[:, k] = (d / max(cs) * float(wh.get('strength', 1000))) ** 2
+            if wh.get('own'):
+                # `"own": true`: inside its boxes the zone also wins over the others of a close colour (a helmet's
+                # leather straps against its brass: both tan, by colour the brass took the straps)
+                inside = d == 0
+                for j in range(len(zones)):
+                    if j != k:
+                        pen[inside, j] += float(wh.get('own_cost', 900))
+    if tile_where:
         if not (os.path.exists(pos_path) and os.path.exists(box_path)):
             sys.exit('a zone has "where": bake position.png first (blender_bake_surface.py model.glb ' + out + ')')
         bb = json.load(open(box_path))
@@ -148,7 +232,7 @@ def main():
         tu, tv = (P[:, 0] - Cc[0]) / S + 0.5, 0.5 - (P[:, 2] - Cc[2]) / S
         for k, z in enumerate(zones):
             wh = z.get('where')
-            if not wh:
+            if not wh or z not in tile_where:
                 continue
             if 'box' in wh or 'boxes' in wh:
                 d = np.full(tu.shape, np.inf)
@@ -162,7 +246,7 @@ def main():
     # concept (a jade handle came out dark grey-green), and a saturated hint then lost to a neutral neighbour (the
     # bell's jade took 0 % of the texture). Texels within 25 degrees of the hint's hue, with some chroma, give the
     # zone its starting centre when they are at least 0.1 % of the texture.
-    lab_all = srgb_to_lab(rgb).reshape(-1, 3)
+    lab_all = lab_px.reshape(-1, 3)
     chroma = np.hypot(lab_all[:, 1], lab_all[:, 2])
     hue = np.degrees(np.arctan2(lab_all[:, 2], lab_all[:, 1]))
     for k, z in enumerate(zones):
@@ -203,7 +287,15 @@ def main():
         if z.get('fill'):
             from scipy import ndimage as _ndf
             core = P[..., k] > 0.5
-            filled = _ndf.binary_fill_holes(core) & ~core
+            # closed first (a ring broken by one texel was not a hole: half the fish's dots stayed rings), and only
+            # small holes (a dot's centre), never a large region that the zone happens to encircle
+            closed = _ndf.binary_closing(core, iterations=2) | core
+            holes = _ndf.binary_fill_holes(closed) & ~core
+            hl, hn = _ndf.label(holes)
+            if hn:
+                hs = _ndf.sum(holes, hl, range(1, hn + 1))
+                holes = np.isin(hl, 1 + np.flatnonzero(hs <= 0.002 * h * w))
+            filled = holes
             if filled.any():
                 P[filled] = 0
                 P[filled, k] = 1
@@ -254,7 +346,17 @@ def main():
         report.append(dict(z, share=round(float((m > 0.5).mean()), 4), id_colour=PALETTE[k % len(PALETTE)]))
         print(f'ZONE {z["name"]:<12} {(m > 0.5).mean():6.1%} of the texture (spots, by local contrast)', flush=True)
     Image.fromarray(idimg).save(os.path.join(out, 'zone-id.png'))
-    json.dump({'zones': report, 'metal_map_used': bool(metal_w), 'size': [w, h]},
+    # `"emission": "concept"`: the glow's colour and strength read on the concept (its picked or hinted colour, in
+    # linear light), so that the glow renders at the concept's own value: the renderers do not scale emission with
+    # the exposure, and the Standard view clips above 1 (a strength of 6 turned a salamander's orange embers white)
+    for z in report:
+        if z.get('emission') == 'concept':
+            c = np.array(z['hint'], np.float64)
+            c = np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+            m = float(c.max()) or 1.0
+            z['emission'] = [round(float(x / m), 4) for x in c] + [round(m * float(z.get('emission_gain', 1.0)), 4)]
+            print(f'EMISSION {z["name"]}: {z["emission"]} (from the concept)', flush=True)
+    json.dump({'zones': report, 'metal_map_used': bool(metal_w), 'size': [w, h], 'match_on': plan.get('match_on')},
               open(os.path.join(out, 'zones.json'), 'w'), indent=1)
 
 

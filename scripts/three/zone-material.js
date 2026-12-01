@@ -30,7 +30,7 @@ const load = (url, colour, flipY) =>
   });
 
 const LOOK_KEYS = ['base', 'albedo_mix', 'saturation', 'value', 'rough', 'metal', 'coat', 'coat_rough', 'sss', 'sheen',
-  'grain', 'emission', 'emission_hot', 'cavity_tint', 'tint', 'transmission', 'thin_film', 'edge_wear'];
+  'grain', 'emission', 'emission_hot', 'cavity_tint', 'tint', 'transmission', 'thin_film', 'edge_wear', 'specular'];
 
 export async function zoneMaterial({ mesh, dir, zones, looks }) {
   const src = mesh.material;
@@ -77,7 +77,7 @@ export async function zoneMaterial({ mesh, dir, zones, looks }) {
       emis = l.emission_hot && p ? mix(vec3(...e.slice(0, 3)), vec3(...l.emission_hot), p.mul(p)).mul(e[3]) : vec3(...e.slice(0, 3)).mul(e[3]);
     }
     return { col, rough, metal, coat: float(l.coat ?? 0), coatRough: float(l.coat_rough ?? 0.03), sheen: float(l.sheen ?? 0),
-      trans: float(l.transmission ?? 0), irid: float(l.thin_film ? 1 : 0), emis };
+      trans: float(l.transmission ?? 0), irid: float(l.thin_film ? 1 : 0), emis, spec: float((l.specular ?? 0.5) * 2) };
   };
   const blend = (a, b, w) => Object.fromEntries(Object.keys(a).map((k) => [k, mix(a[k], b[k], w)]));
 
@@ -123,6 +123,8 @@ export async function zoneMaterial({ mesh, dir, zones, looks }) {
   mat.clearcoatRoughnessNode = P.coatRough;
   mat.sheenNode = vec3(1).mul(P.sheen);
   mat.sheenRoughnessNode = float(0.5);
+  // (Blender's Specular IOR Level 0.5 is three.js's specularIntensity 1; a matte fleece is about 0.1, i.e. 0.2 here)
+  mat.specularIntensityNode = P.spec;
   mat.emissiveNode = P.emis;
   if ((zones.zones ?? []).some((z) => lookOf(z).transmission)) mat.transmissionNode = P.trans;
   // (the thin film of Blender's Principled BSDF: one thickness per material here, the largest of the zones)

@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- Four more first renders (a salamander, a hooded old man, a diving helmet, an obsidian owl), chosen for the paths
+  the bench never took, and what they showed fixed in the code:
+  - the projection's occlusion test counted a face's own wrinkles as occluders (78 % of the skin unprojected);
+  - colours read on the concept (`"pick"`), regions read on the concept (`"concept_box"`, `"own"`), a glow at the
+    concept's own colour (`"emission": "concept"`), the exposure on the focal material (`"match_on"`);
+  - a soft light rig for diffuse subjects (`--rig soft`, chosen by `first_render.py`), `"specular"` for matte cloth,
+    softer hollows on skin, copper, brass and steel coloured by the concept, new `brass` and `leather` looks;
+  - the exposure matched on the median, not the mean (glowing markings set the light six stops down);
+  - the first render's still at the concept's own view (`--view concept`), framed on the subject's width too;
+  - the concept's camera searched over the whole turn (a full-body animal comes out side-on);
+  - eyes: sharp textures made by the command (`"sharpen"`, `eye_sharpen.py`), an oversized iris group recentred,
+    a missing eye mirrored across the head's own plane, the camera's guess used when detection finds nothing;
+  - the cut drops a piece floating away from the subject; the announced 3D durations measured (2 to 11 minutes).
+- The doc checked against the code: looks, flags and plan keys that were read but not documented, now documented.
 - `references/generation.md` corrected: measured durations (2 to 4 minutes for a hard object, 16 to 23 for a furry
   creature, mostly in the export), the DINOv3 licence read in full, mlx-spatial pinned to commit `d2cc98e`,
   trellis-mac as a fallback, models excluded in the EU or non-commercial listed, the port's "preview" mesh tier.
@@ -14,7 +28,7 @@
 - A material plan instead of one hard-coded remap: `material_zones.py` (zones found in the generated texture from
   rough colour hints, hue weighed over baked light, optional regions), `blender_zone_board.py` (the zones on the
   model, to check), `blender_paint_zone.py` (a zone the texture lost, such as a glowing core, painted from a view and
-  projected in the shader), `looks.json` (about twenty looks with their numbers), `blender_hero_lookdev.py --plan`.
+  projected in the shader), `looks.json` (28 looks with their numbers), `blender_hero_lookdev.py --plan`.
 - `scripts/three/zone-material.js`: the same zones and looks as a TSL node material for three.js r187, with
   `blender_bake_surface.py` for the cavity and position maps.
 - `concept_sheet.py`: the concept images of a brief, checked for image-to-3D, on one sheet.

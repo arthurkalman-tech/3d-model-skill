@@ -1,6 +1,10 @@
 """Find the camera of the concept image on the generated model: the view whose silhouette matches the concept's.
 
-    blender -b --factory-startup --python blender_concept_camera.py -- model.glb concept-rgba.png out_dir/ [--project 2048]
+    blender -b --factory-startup --python blender_concept_camera.py -- model.glb concept-rgba.png out_dir/ \
+        [--project 2048] [--exclude-eyes eyes-plan.json]
+
+`--project N` also projects the concept's pixels into an N x N texture (`albedo-proj.png`) on the faces the concept
+saw; `--exclude-eyes` leaves the plan's eyes out of it (they are rebuilt as domes, see blender_eyes.py).
 
 An image-to-3D model turns its subject to a canonical front: the concept's three-quarter view is lost. This renders
 the model's silhouette (orthographic, flat) over a grid of yaw and pitch, fits each to the concept's alpha (same
@@ -97,19 +101,27 @@ def score(yaw, pitch):
 
 
 best = (-1, 0, 0)
-for yaw in range(-90, 91, 10):
+# the whole turn: a full-body animal comes out of image-to-3D side-on (a salamander seen three-quarter-front in its
+# concept faced +X on the model), so its concept camera can be past 90 degrees from the canonical front. But a
+# silhouette seen from behind is the mirror of the front one: on a nearly symmetric head the back view tied and won
+# (a dragon-turtle at 167 degrees, its concept projected onto the back of its head). A view behind (|yaw| > 95)
+# must beat the best front one by 0.04 of overlap.
+BEHIND = 0.04
+for yaw in range(-170, 181, 10):
     for pitch in (-20, -10, 0, 10, 20, 30):
-        s = score(yaw, pitch)
+        s = score(yaw, pitch) - (BEHIND if abs((yaw + 180) % 360 - 180) > 95 else 0.0)
         if s > best[0]:
             best = (s, yaw, pitch)
 for step in (5, 2):
     s0, y0, p0 = best
     for dy in (-step, 0, step):
         for dp in (-step, 0, step):
-            s = score(y0 + dy, p0 + dp)
+            s = score(y0 + dy, p0 + dp) - (BEHIND if abs((y0 + dy + 180) % 360 - 180) > 95 else 0.0)
             if s > best[0]:
                 best = (s, y0 + dy, p0 + dp)
-iou, yaw, pitch = best
+_, yaw, pitch = best
+iou = score(yaw, pitch)
+yaw = (yaw + 180) % 360 - 180
 print(f'CAMERA yaw {yaw}, pitch {pitch}, silhouette IoU {iou:.3f}', flush=True)
 json.dump({'yaw': yaw, 'pitch': pitch, 'iou': round(iou, 4), 'concept_bbox': [int(x) for x in cb],
            'concept_size': [CW, CH], 'note': 'orthographic; yaw 0 = canonical front (-Y), positive = to the left'},
@@ -179,8 +191,12 @@ if '--project' in argv:
         f = -n.dot(view)
         if f <= 0.1:
             continue
-        hit = bvh.ray_cast(P - view * eps * 10, -view)
-        if hit[0] is not None:
+        # occluded only by a surface clearly in front: the ray leaves from just above the surface along its normal,
+        # and hits closer than 0.8 % of the size are its own relief (a wrinkled face left 78 % of its skin
+        # unprojected when every wrinkle counted as an occluder; at 2 %, hair locks in front of a face were ignored
+        # and their black projected onto the skin)
+        hit = bvh.ray_cast(P + n * eps * 20 - view * eps * 10, -view)
+        if hit[0] is not None and hit[3] > float(os.environ.get('PROJ_NEAR', 0.008)) * R:
             continue
         wgt[v.index] = min(1.0, (f - 0.1) / 0.35)
     if '--exclude-eyes' in argv:
@@ -257,5 +273,39 @@ if '--project' in argv:
     target.file_format = 'PNG'
     target.save()
     print('PROJECTED', target.filepath_raw, flush=True)
+    # where each texel sits in the concept (R: x / width, G: y / height from the top) and whether the concept saw it
+    # (B: the projection's weight): a zone can then be held to a box read on the concept itself
+    # (material_zones.py, "where": {"concept_box": [...]}), before any 3D exists; `concept-xy.npy`, size N/2
+    for n in list(nt.nodes):
+        if n.type not in ('OUTPUT_MATERIAL',):
+            nt.nodes.remove(n)
+    u2 = nt.nodes.new('ShaderNodeUVMap')
+    u2.uv_map = 'concept'
+    sep = nt.nodes.new('ShaderNodeSeparateXYZ')
+    nt.links.new(u2.outputs['UV'], sep.inputs['Vector'])
+    flip = nt.nodes.new('ShaderNodeMath')
+    flip.operation = 'SUBTRACT'
+    flip.inputs[0].default_value = 1.0
+    nt.links.new(sep.outputs['Y'], flip.inputs[1])
+    aw = nt.nodes.new('ShaderNodeAttribute')
+    aw.attribute_name = 'proj_w'
+    comb = nt.nodes.new('ShaderNodeCombineXYZ')
+    nt.links.new(sep.outputs['X'], comb.inputs['X'])
+    nt.links.new(flip.outputs['Value'], comb.inputs['Y'])
+    nt.links.new(aw.outputs['Fac'], comb.inputs['Z'])
+    em = nt.nodes.new('ShaderNodeEmission')
+    nt.links.new(comb.outputs['Vector'], em.inputs['Color'])
+    nt.links.new(em.outputs['Emission'], nt.nodes['Material Output'].inputs['Surface'])
+    xy = bpy.data.images.new('concept-xy', size // 2, size // 2, float_buffer=True)
+    xy.colorspace_settings.name = 'Non-Color'
+    tn = nt.nodes.new('ShaderNodeTexImage')
+    tn.image = xy
+    nt.nodes.active = tn
+    sc.render.bake.margin = 8
+    bpy.ops.object.bake(type='EMIT')
+    # (saved as a float array, rows from the top: a PNG would round the positions to 4 concept pixels)
+    arr = np.array(xy.pixels[:], np.float32).reshape(size // 2, size // 2, 4)[::-1, :, :3]
+    np.save(os.path.join(os.path.abspath(out), 'concept-xy.npy'), arr)
+    print('CONCEPT_XY', os.path.join(out, 'concept-xy.npy'), flush=True)
 if os.path.exists(tmp):
     os.remove(tmp)

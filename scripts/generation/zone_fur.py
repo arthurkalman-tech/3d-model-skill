@@ -15,6 +15,8 @@ changes that). Strands grown on the zone cover the plates and catch the light as
   pulls it towards grey (a generated texture made a grey wolf brown), `value` scales it.
 - `avoid`: [[u0, v0, u1, v1], ...] regions of the zone board's front tile with no strands (the eyes, a bark collar:
   fur over the eyes hid them); `short`: [[[u0, v0, u1, v1], factor], ...] regions with shorter strands (a muzzle).
+- `max` (default 400 000): a cap on the strand count; `points` (5): points per strand; `root_radius`, `tip_radius`
+  (0.0007 and 0.00008 of the subject's height): strand thickness; `roughness` (0.35): of the hair shader.
 Strands are placed where the zone's mask is above 0.5 (sampled by area, through the UVs), and only there.
 """
 import json

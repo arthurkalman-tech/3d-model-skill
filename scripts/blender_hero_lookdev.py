@@ -2,10 +2,14 @@
 `hero.py` per job (every test run wrote its own, and dropped half of the recipe).
 
     blender -b model.blend --python blender_hero_lookdev.py -- --out hero.png \
-        --materials "Mask=obsidian,Inlay*=bronze" [--view front|three_quarter] [--size 1920x1080] [--samples 128] \
+        --materials "Mask=obsidian,Inlay*=bronze" [--view front|three_quarter|concept] [--size 1920x1080] [--samples 128] \
         [--frame 0.72] [--accent 1.0,0.55,0.25] [--inner 1.0,0.35,0.1,3.0] [--front -Y] [--exposure 0] \
         [--key 12] [--fill 1.5] [--only key,strip-left,...] [--match concept-rgba.png] [--alpha 1] \
-        [--imperfections /path/Smudges,/path/Fingerprints]     (scanned breakup on glossy coats)
+        [--imperfections /path/Smudges,/path/Fingerprints] [--imperfection_amount 0.22]   (scanned breakup on coats)
+        [--plan zones_dir/] [--reflect_env 0.15] [--softbox 1] [--nofur 1] [--lens 85] [--remap 1] [--rig soft]
+  --plan: the material zones of a generated model (material_zones.py), with its fur, eyes and painted zones;
+  --reflect_env: a light studio seen only in reflections (chrome and silver reflected black in the black world);
+  --nofur: the plan's fur left out (a quick check of what is under it); --lens: the camera's focal length (mm).
   A material can also be a scanned PBR set, box-mapped without UVs: --materials "Inlay*=pbr:/path/to/Metal048B".
 
 What it sets up, relative to the subject's bounding box (the subject faces `--front`, default -Y):
@@ -28,7 +32,9 @@ against 10 for the background); the look comes from the strips, the bands and th
 Checked on Blender 4.5 (Cycles, Metal GPU when available, else CPU).
 """
 import fnmatch
+import json
 import math
+import os
 import sys
 
 import bpy
@@ -472,11 +478,18 @@ def place(name, kind, offset, size=(1.0, 1.0), energy=10.0, color=(1, 1, 1), glo
 # reflection.)
 # (a narrow key: shown alone, a key 0.45 H deep painted the whole face of a black glossy mask grey; the strips, the
 # bands and the rim, each alone, kept it black with crisp lines. A long thin key reflects as a line on upward planes)
-place('key', 'AREA', (0.3, -0.9, 2.2), (2.2, 0.10), float(opts.get('key', 12.0)), (1.0, 0.97, 0.93))
-place('strip-left', 'AREA', (-1.5, 0.15, 0.2), (0.12, 2.6), 45.0, (0.85, 0.9, 1.0))
-place('strip-right', 'AREA', (1.5, 0.45, 0.4), (0.08, 1.6), 18.0, (0.85, 0.9, 1.0))
+# `--rig soft`: for subjects that are mostly diffuse (skin, cloth, stone): a broad soft key in front and above, the
+# strips and the rim at a third. Under the glossy rig an old man's face in a hood read as grey metal: lit by the
+# grazing strips and the rim, its diffuse skin dark, the reflections of the strips on every wrinkle.
+SOFT = opts.get('rig') == 'soft'
+if SOFT:
+    place('key', 'AREA', (0.35, -1.3, 1.1), (1.3, 1.0), float(opts.get('key', 14.0)), (1.0, 0.97, 0.93))
+else:
+    place('key', 'AREA', (0.3, -0.9, 2.2), (2.2, 0.10), float(opts.get('key', 12.0)), (1.0, 0.97, 0.93))
+place('strip-left', 'AREA', (-1.5, 0.15, 0.2), (0.12, 2.6), 45.0 / (3 if SOFT else 1), (0.85, 0.9, 1.0))
+place('strip-right', 'AREA', (1.5, 0.45, 0.4), (0.08, 1.6), 18.0 / (3 if SOFT else 1), (0.85, 0.9, 1.0))
 # (a narrow rim: a 1.2 H square rim painted a convex flank as one matte beige area at three-quarters)
-place('rim', 'AREA', (0.9, 1.3, 1.0), (0.15, 1.6), 110.0, tuple(vec(opts['accent'])))
+place('rim', 'AREA', (0.9, 1.3, 1.0), (0.15, 1.6), 110.0 / (3 if SOFT else 1), tuple(vec(opts['accent'])))
 place('fill', 'AREA', (-0.8, -1.4, -0.6), (1.5, 1.5), float(opts.get('fill', 1.5)), (0.8, 0.85, 1.0), glossy=False)
 
 
@@ -543,11 +556,29 @@ sc.camera = cam
 cam.data.lens = float(opts['lens'])
 cam.data.sensor_fit = 'VERTICAL'
 cam.data.sensor_height = 24.0
-az = {'front': 0.0, 'three_quarter': 35.0}[opts['view']]
-el = {'front': 2.0, 'three_quarter': 8.0}[opts['view']]
-d = (FRONT * math.cos(math.radians(az)) + right * math.sin(math.radians(az))) * math.cos(math.radians(el)) \
-    + Vector((0, 0, math.sin(math.radians(el))))
-dist = H / float(opts['frame']) / 2 / math.tan(math.atan(12.0 / cam.data.lens))
+if opts['view'] == 'concept':
+    # the concept's own view, found on the model by blender_concept_camera.py (camera.json in the plan's folder):
+    # the first render then compares with the concept at the same angle (a full-body animal that image-to-3D turned
+    # side-on showed its profile in the "front" view)
+    _cj = json.load(open(os.path.join(opts['plan'], 'camera.json')))
+    _y, _p = math.radians(_cj['yaw']), math.radians(_cj['pitch'])
+    d = Vector((math.sin(_y) * math.cos(_p), -math.cos(_y) * math.cos(_p), math.sin(_p)))
+else:
+    az = {'front': 0.0, 'three_quarter': 35.0}[opts['view']]
+    el = {'front': 2.0, 'three_quarter': 8.0}[opts['view']]
+    d = (FRONT * math.cos(math.radians(az)) + right * math.sin(math.radians(az))) * math.cos(math.radians(el)) \
+        + Vector((0, 0, math.sin(math.radians(el))))
+# framed on the subject's extent as this camera sees it, width included (framed on its height alone, a long
+# salamander overflowed the picture on both sides)
+_dn = d.normalized()
+_rc = _dn.cross(Vector((0, 0, 1)))
+_rc = _rc.normalized() if _rc.length > 1e-6 else Vector((1, 0, 0))
+_uc = _rc.cross(_dn).normalized()
+_pts = [o.matrix_world @ Vector(c) - C for o in meshes for c in o.bound_box]
+_ew = 2 * max(abs(q.dot(_rc)) for q in _pts)
+_eh = 2 * max(abs(q.dot(_uc)) for q in _pts)
+_wd, _ht = (int(v) for v in opts['size'].split('x'))
+dist = max(H, _eh, _ew * _ht / _wd) / float(opts['frame']) / 2 / math.tan(math.atan(12.0 / cam.data.lens))
 cam.location = C + d.normalized() * dist
 cam.rotation_euler = (C - cam.location).to_track_quat('-Z', 'Y').to_euler()
 cam.data.clip_start = dist * 0.01
@@ -591,14 +622,18 @@ if opts.get('match'):
     import os as _os
     import tempfile as _tf
 
-    def _lum(path):
+    def _lum(path, mask=None):
         im = bpy.data.images.load(_os.path.abspath(path))
         px = _np.array(im.pixels[:], _np.float32).reshape(-1, 4)
         bpy.data.images.remove(im)
         lin = _np.where(px[:, :3] <= 0.04045, px[:, :3] / 12.92, ((px[:, :3] + 0.055) / 1.055) ** 2.4)
         lum = lin @ _np.array([0.2126, 0.7152, 0.0722], _np.float32)
         m = px[:, 3] > 0.5
-        return float(lum[m].mean()) if m.any() else 0.0
+        if mask is not None and (m & mask).sum() > 50:
+            m = m & mask
+        # the median, not the mean: glowing markings (a salamander's embers, 10 % of its surface) pulled the mean up
+        # and the lights down by six stops, leaving a black body with white blots
+        return float(_np.median(lum[m])) if m.any() else 0.0
 
     def _scale(f):
         for o in sc.objects:
@@ -609,7 +644,40 @@ if opts.get('match'):
                     for n in m.node_tree.nodes:
                         if n.type == 'EMISSION':
                             n.inputs['Strength'].default_value *= f
-    target = _lum(opts['match'])
+    # `"match_on": "<zone>"` in the plan: the exposure is matched on that zone only (the focal material, when it is a
+    # minority: an old man's face in a black hood came out dull at 0.43 against the concept's 0.6, the hood's median
+    # having set the light). Concept side: the zone's texels seen by the concept, through concept-xy.npy; render
+    # side: a mask pass of the zone at the same camera.
+    _focus = None
+    if opts.get('plan') and _os.path.exists(_os.path.join(opts['plan'], 'zones.json')):
+        _zj = json.load(open(_os.path.join(opts['plan'], 'zones.json')))
+        _focus = _zj.get('match_on') or next((z['name'] for z in _zj['zones'] if z.get('match_on')), None)
+    _xyp = _os.path.join(opts['plan'], 'concept-xy.npy') if opts.get('plan') else ''
+    if _focus and _os.path.exists(_xyp):
+        _ci = bpy.data.images.load(_os.path.abspath(opts['match']))
+        _cw, _ch = _ci.size
+        _cp = _np.array(_ci.pixels[:], _np.float32).reshape(_ch, _cw, 4)[::-1]
+        bpy.data.images.remove(_ci)
+        _XY = _np.load(_xyp)
+        _zm = bpy.data.images.load(_os.path.join(_os.path.abspath(opts['plan']), f'zone-{_focus}.png'))
+        _zm.scale(_XY.shape[1], _XY.shape[0])
+        _zv = _np.array(_zm.pixels[:], _np.float32).reshape(_XY.shape[0], _XY.shape[1], 4)[::-1, :, 0]
+        bpy.data.images.remove(_zm)
+        _sel = (_zv > 0.5) & (_XY[..., 2] > 0.5)
+        _xs = _np.clip((_XY[..., 0][_sel] * _cw).astype(int), 0, _cw - 1)
+        _ys = _np.clip((_XY[..., 1][_sel] * _ch).astype(int), 0, _ch - 1)
+        _c = _cp[_ys, _xs]
+        _c = _c[_c[:, 3] > 0.5, :3]
+        if len(_c) > 50:
+            _lin = _np.where(_c <= 0.04045, _c / 12.92, ((_c + 0.055) / 1.055) ** 2.4)
+            target = float(_np.median(_lin @ _np.array([0.2126, 0.7152, 0.0722], _np.float32)))
+            print(f'MATCH on zone {_focus}: {len(_c)} concept pixels', flush=True)
+        else:
+            _focus = None
+    else:
+        _focus = None
+    if not _focus:
+        target = _lum(opts['match'])
     keep = (sc.render.resolution_x, sc.render.resolution_y, sc.cycles.samples, sc.render.film_transparent,
             sc.render.image_settings.color_mode)
     sc.render.resolution_x = sc.render.resolution_y = 320
@@ -618,10 +686,44 @@ if opts.get('match'):
     sc.render.image_settings.color_mode = 'RGBA'
     tmp = _os.path.join(_tf.gettempdir(), f'lookdev-match-{_os.getpid()}.png')
     stops = float(opts['exposure'])
+    _rmask = None
+    if _focus:
+        # the zone's mask as seen by this camera: every mesh shows only the mask, as emission, for one preview
+        _saved = {o.name: list(o.data.materials) for o in meshes}
+        _mm = bpy.data.materials.new('focus-mask')
+        _mm.use_nodes = True
+        _nt = _mm.node_tree
+        for _n in list(_nt.nodes):
+            if _n.type != 'OUTPUT_MATERIAL':
+                _nt.nodes.remove(_n)
+        _tx = _nt.nodes.new('ShaderNodeTexImage')
+        _tx.image = bpy.data.images.load(_os.path.join(_os.path.abspath(opts['plan']), f'zone-{_focus}.png'),
+                                         check_existing=True)
+        _tx.image.colorspace_settings.name = 'Non-Color'
+        _em = _nt.nodes.new('ShaderNodeEmission')
+        _nt.links.new(_tx.outputs['Color'], _em.inputs['Color'])
+        _nt.links.new(_em.outputs['Emission'], _nt.nodes['Material Output'].inputs['Surface'])
+        _hidden = [o for o in sc.objects if o.type in ('MESH', 'CURVES') and o not in meshes and not o.hide_render]
+        for o in _hidden:
+            o.hide_render = True
+        for o in meshes:
+            o.data.materials.clear()
+            o.data.materials.append(_mm)
+        sc.render.filepath = tmp
+        bpy.ops.render.render(write_still=True)
+        _mi = bpy.data.images.load(_os.path.abspath(tmp))
+        _rmask = _np.array(_mi.pixels[:], _np.float32).reshape(-1, 4)[:, 0] > 0.5
+        bpy.data.images.remove(_mi)
+        for o in meshes:
+            o.data.materials.clear()
+            for _m in _saved[o.name]:
+                o.data.materials.append(_m)
+        for o in _hidden:
+            o.hide_render = False
     for _k in range(4):
         sc.render.filepath = tmp
         bpy.ops.render.render(write_still=True)
-        got = _lum(tmp)
+        got = _lum(tmp, _rmask)
         step = max(-3.0, min(3.0, math.log2(max(target, 1e-4) / max(got, 1e-4))))
         print(f'MATCH concept {target:.3f}, preview {got:.3f}, step {step:+.2f}', flush=True)
         if abs(step) < 0.2:

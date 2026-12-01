@@ -218,6 +218,10 @@ def apply(obj, zdir, height, looks_path=None):
             b.inputs['Subsurface Radius'].default_value = (0.01 * height, 0.006 * height, 0.004 * height)
         if look.get('sheen'):
             b.inputs['Sheen Weight'].default_value = look['sheen']
+        if look.get('specular') is not None:
+            # (a matte fleece barely reflects: at the default 0.5 a black hood mirrored the softboxes as grey satin,
+            # the exposure match then darkened the whole subject)
+            b.inputs['Specular IOR Level'].default_value = look['specular']
         if look.get('transmission'):
             b.inputs['Transmission Weight'].default_value = look['transmission']
         if look.get('thin_film') and 'Thin Film Thickness' in b.inputs:
@@ -253,7 +257,8 @@ def apply(obj, zdir, height, looks_path=None):
         look = dict(looks.get(z.get('look', 'albedo'), looks['albedo']))
         look.update({k: v for k, v in z.items() if k in ('base', 'albedo_mix', 'saturation', 'value', 'rough', 'metal',
                                                           'coat', 'coat_rough', 'sss', 'sheen', 'grain', 'emission',
-                                                          'cavity_tint', 'tint', 'transmission', 'emission_hot', 'thin_film', 'edge_wear')})
+                                                          'cavity_tint', 'tint', 'transmission', 'emission_hot', 'thin_film', 'edge_wear',
+                                                          'specular')})
         fac = None
         if final is not None:
             if z.get('proj'):         # a painted zone: projected from its view, sharp at any resolution

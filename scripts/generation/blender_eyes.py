@@ -10,7 +10,9 @@ eyes-plan.json (pixel coordinates in the 1024 concept, read on the concept itsel
     {"eyes": [{"px": [495, 453], "rx": 19, "ry": 11, "tilt": -8, "pupil": "round", "pupil_size": 0.38},
               {"px": [332, 456], "rx": 9, "ry": 9}],
      "mirror": false,           (true: add the mirror of each eye across the model's left-right plane, for an eye
-                                 hidden in a three-quarter concept)
+                                 hidden in a three-quarter concept; the left-right plane is found on the mesh,
+                                 x for a head facing -Y, y for an animal image-to-3D turned side-on, or forced
+                                 with "symmetry": "x" | "y")
      "bulge": 0.35, "lift": 0.12}
 
 - `"detect": true, "count": 2`: the eyes are found in the model's own texture (texels of the iris's hue, sampled
@@ -22,6 +24,16 @@ eyes-plan.json (pixel coordinates in the 1024 concept, read on the concept itsel
 - Otherwise each eye is cast from the concept's camera (`camera.json` from `blender_concept_camera.py`, which this script
   needs: run it first) onto the model: the hit point and its normal place a dome (a paraboloid cap, `bulge` x its
   radius high, lifted by `lift` x its radius so that it sits on the surface).
+- `"sharpen": "<the eye described: species, iris, pupil, lids>"` at the plan's top level (or per eye): `first_render.py
+  material` makes a sharp texture for each eye with `eye_sharpen.py` (an edit of a crop of the concept's eye, its
+  colours put back) and fills `"sharp"`; `"half"` per eye sets the crop (default 1.6 x the larger radius);
+  `"sharp_from": 0` reuses eye 0's texture mirrored (the far eye of a three-quarter concept is barely seen). Given by
+  hand, `"sharp": {"image", "centre", "half", "flip"}` does the same with any image.
+- Per eye: `"view": "side"` reads `tile` on the board's side tile; `"glow"` (default 0.25): the eye's own light
+  (a glowing eye: 1 or more); `"tilt"` in degrees. Plan level, for `detect`: `near` (0.08 of the model's size: how far
+  from the guess the iris is searched), `hue_tol` (12 degrees), `chroma_min` (0.75 of the iris's chroma),
+  `lightness_tol` (18 L units); `scale` (1.25): the dome's radius against the detected patch;
+  `"concept_texture": false` draws a procedural iris instead of the concept's eye.
 - The iris colour is sampled in the concept (inside the eye, without the pupil's dark pixels and the catchlight's
   bright ones), unless the plan gives "iris": [r, g, b] (linear).
 - Writes `zones_dir/eyes.json`: per eye its centre, axes, radii, iris colour and pupil (Blender coordinates).
@@ -93,6 +105,46 @@ view = (C - cam.location).normalized()
 cam_right = cam.matrix_world.to_3x3() @ Vector((1, 0, 0))
 cam_up = cam.matrix_world.to_3x3() @ Vector((0, 1, 0))
 bvh = BVHTree.FromObject(obj, bpy.context.evaluated_depsgraph_get())
+
+
+def _symmetry(around):
+    """The left-right mirror plane of the head the eyes are on: an axis, 0 (x) or 1 (y), and its position. Judged on
+    the surface near the first eye's guess, with the plane's position searched: a head or a bust faces -Y and mirrors
+    across x; a full-body salamander came out of image-to-3D side-on, posed (legs and a curled tail differ left and
+    right), and only its head mirrored cleanly, across y."""
+    vs = obj.data.vertices
+    allp = np.array([tuple(obj.matrix_world @ v.co) for v in vs], np.float32)
+    diag = float(np.linalg.norm(allp.max(0) - allp.min(0)))
+    if around is not None:
+        loc = allp[np.linalg.norm(allp - np.array(around), axis=1) < 0.25 * diag]
+        if len(loc) < 300:
+            loc = allp
+    else:
+        loc = allp
+    loc = loc[np.linspace(0, len(loc) - 1, min(1500, len(loc))).astype(int)]
+    best = (1e9, 0, C[0], [1e9, 1e9])
+    for ax in (0, 1):
+        for t in np.linspace(-0.15, 0.15, 11):
+            pl = float(C[ax] + t * diag)
+            tot = 0.0
+            for q in loc:
+                m = Vector(q)
+                m[ax] = 2 * pl - q[ax]
+                tot += bvh.find_nearest(m)[3]
+            gap = tot / len(loc)
+            best[3][ax] = min(best[3][ax], gap)
+            if gap < best[0]:
+                best = (gap, ax, pl, best[3])
+    return best[1], best[2], best[3]
+
+
+AX, PL = 0, C[0]                                     # (set from the surface once the first eye's guess is known)
+
+
+def mirror_pt(p):
+    q = list(p)
+    q[AX] = 2 * PL - q[AX]
+    return q
 
 ci = bpy.data.images.load(os.path.abspath(concept))
 CW, CH = ci.size
@@ -220,7 +272,7 @@ def detect(plan):
         if g is not None:
             guesses.append(np.array(g))
             if plan.get('mirror_guess', True) and 'tile' not in e:
-                guesses.append(np.array([2 * C.x - g[0], g[1], g[2]]))
+                guesses.append(np.array(mirror_pt(g)))
     if guesses:
         dmin = np.min([np.linalg.norm(pts - g, axis=1) for g in guesses], axis=0)
         pts = pts[dmin < near]
@@ -251,20 +303,60 @@ def detect(plan):
                             stack.append(nb)
         groups.append(pts[members])
     groups.sort(key=len, reverse=True)
-    out = []
-    for g in groups[:int(plan.get('count', len(plan['eyes'])))]:
-        if len(g) < 0.15 * len(groups[0]):
+    # the eye's expected radius, from the concept (its pixels at the fitted camera's scale)
+    r_exp = max(max(float(e.get('rx', 10)), float(e.get('ry', e.get('rx', 10)))) for e in plan['eyes']) * per_px
+    out, ref_n = [], None
+    for g in groups:
+        if len(out) >= int(plan.get('count', len(plan['eyes']))):
             break
-        print(f'DETECT group of {len(g)} texels', flush=True)
         c = g.mean(0)
         r = float(np.percentile(np.linalg.norm(g - c, axis=1), 85))
+        if r > 1.8 * r_exp and guesses:
+            # the group took same-hue texels around the eye (a newt's ember markings, as orange as its amber iris):
+            # keep the eye-sized patch nearest to the camera's guess, by mean shift
+            c = min(guesses, key=lambda q: float(np.linalg.norm(q - c)))
+            sel = g
+            for _ in range(10):
+                sel = g[np.linalg.norm(g - c, axis=1) < 1.3 * r_exp]
+                if len(sel) < 10:
+                    break
+                c = sel.mean(0)
+            if len(sel) < 10:
+                continue
+            r = min(float(np.percentile(np.linalg.norm(sel - c, axis=1), 85)), 1.3 * r_exp)
+            g = sel
+            print(f'DETECT group too large for an eye: recentred on {len(sel)} texels near the guess', flush=True)
+        if ref_n is None:
+            ref_n = len(g)
+        elif len(g) < 0.15 * ref_n:
+            break
+        if any(float(np.linalg.norm(np.array(c) - np.array(o[0]))) < r_exp for o in out):
+            continue
+        print(f'DETECT group of {len(g)} texels', flush=True)
         out.append((Vector(c), r))
     return out
 
 
+_g0 = (tile_hit(plan['eyes'][0]) if 'tile' in plan['eyes'][0] else cast(plan['eyes'][0])) if plan['eyes'] else None
+AX, PL, _sym_err = _symmetry(_g0)
+if 'symmetry' in plan:
+    AX = {'x': 0, 'y': 1}[plan['symmetry']]
+    PL = float(C[AX])
+print(f'SYMMETRY across {"xy"[AX]} at {PL:.3f} (mirror gap near the eyes: x {_sym_err[0]:.4f}, y {_sym_err[1]:.4f})',
+      flush=True)
+found = []
 if plan.get('detect'):
     found = detect(plan)
     print(f'DETECT {len(found)} eye(s) in the model\'s own texture', flush=True)
+    if 0 < len(found) < int(plan.get('count', len(plan['eyes']))) and plan.get('mirror_guess', True):
+        # one eye found (the far one barely painted): the other is its mirror across the head's plane
+        c0, r0 = found[0]
+        found.append((Vector(mirror_pt(c0)), r0))
+        print('DETECT the second eye mirrored from the first', flush=True)
+    if not found:
+        # (an obsidian owl's gold eyes were not in its generated texture: no dome at all, and the concept's eyes,
+        # left out of the projection, were lost. Placed from the concept's camera instead)
+        print('DETECT found none: the eyes are placed from the concept\'s camera', flush=True)
     guesses = []
     for e in plan['eyes']:
         g = tile_hit(e) if 'tile' in e else cast(e)
@@ -274,8 +366,8 @@ if plan.get('detect'):
         for ee, g in guesses:
             if g is not None and (g - c).length < best:
                 e, best = ee, (g - c).length
-            if g is not None and (Vector((2 * C.x - g.x, g.y, g.z)) - c).length < best:
-                e, best = ee, (Vector((2 * C.x - g.x, g.y, g.z)) - c).length
+            if g is not None and (Vector(mirror_pt(g)) - c).length < best:
+                e, best = ee, (Vector(mirror_pt(g)) - c).length
         _, n, _, _ = bvh.find_nearest(c)
         n = n.normalized()
         hitp = bvh.find_nearest(c)[0]
@@ -301,7 +393,7 @@ if plan.get('detect'):
                      'lid_colour': e.get('lid_colour', plan.get('lid_colour', [0.012, 0.010, 0.009]))})
         print(f'EYE (texture) at {tuple(round(x, 3) for x in hitp)}, radius {rr:.4f}', flush=True)
 SB = 2.1 * R                                          # the zone board's front tile: orthographic, this wide
-for e in ([] if plan.get('detect') else plan['eyes']):
+for e in ([] if found else plan['eyes']):
     cx, cy = e['px']
     if 'tile' in e:
         # placed on the zone board's front tile (0-1 from its top-left): an exact projection, unlike the concept's
@@ -352,10 +444,10 @@ for e in ([] if plan.get('detect') else plan['eyes']):
 if plan.get('mirror'):
     for e in list(eyes):
         m = dict(e)
-        m['centre'] = [2 * C.x - e['centre'][0], e['centre'][1], e['centre'][2]]
-        m['look'] = [-e['look'][0], e['look'][1], e['look'][2]]
-        m['u'] = [-e['u'][0], e['u'][1], e['u'][2]]
-        m['v'] = [-e['v'][0], e['v'][1], e['v'][2]]
+        m['centre'] = mirror_pt(e['centre'])
+        for k in ('look', 'u', 'v'):
+            m[k] = list(e[k])
+            m[k][AX] = -m[k][AX]
         eyes.append(m)
 json.dump({'eyes': eyes, 'note': 'Blender coordinates (Z up); glTF: (x, z, -y)'},
           open(os.path.join(zdir, 'eyes.json'), 'w'), indent=1)

@@ -4,7 +4,8 @@
     python3 first_render.py new      WORK --brief brief.json           # concepts, then gate A (stops)
     python3 first_render.py choose   WORK B-s7 [--edit "the slit in cyan"] [--holes 3,4] [--seed 42]
                                                                         # cut, image to 3D, clay, then gate B (stops)
-    python3 first_render.py material WORK [--plan plan.json]           # zones, painted zones, board, hero stills
+    python3 first_render.py material WORK [--plan plan.json] [--exposure -1.2] [--no-projection]
+                                                                        # zones, eyes, painted zones, board, hero stills
     python3 first_render.py export   WORK --to ENGINE_DIR [--flex flex.json]   # what the three.js side loads
     python3 first_render.py status   WORK
 
@@ -25,7 +26,7 @@ lock folder `~/.cache/3d-model-skill/heavy.lock` names its owner), and only star
 Image to 3D retries with another seed when the export fails ("chart_ids must be non-negative", 2 runs in about 9).
 
 brief.json is concept_sheet.py's (name, title, seeds, directions), plus optionally:
-    "kind": "hard" | "organic"   (only for the announced duration: 2-4 min, or up to 25 min)
+    "kind": "hard" | "organic"   (informative only)
     "plan": {...}                (the material plan, see material_zones.py), or give --plan at the material stage
 """
 import argparse
@@ -218,8 +219,10 @@ def stage_choose(a, t):
                  'regenerate with more margin.')
     # 4. image to 3D, with a retry on the known export failure
     kind = brief.get('kind', 'hard')
-    print('3D: about 2 to 4 minutes for a hard object' if kind == 'hard' else
-          '3D: up to 25 minutes for an organic subject (fur, hair), most of it in the export', flush=True)
+    # (measured: a smooth salamander 2 min, a bell 3.5 min, a helmet with grilles, bolts and straps 10.6 min: the time
+    # grows with fine detail, in the export's UV unwrap, more than with the kind of subject)
+    print('3D: 2 to 11 minutes (longest for fine detail: grilles, bolts, straps), 16 to 23 for a furry creature; most of '
+          'it in the export', flush=True)
     w = os.path.join(os.path.expanduser(t['trellis']), 'weights', 'trellis2-mlx-8bit')
     glb = os.path.join(gdir, 'model.glb')
     tries = []
@@ -268,6 +271,12 @@ def stage_material(a, t):
         json.dump(brief['plan'], open(plan, 'w'), indent=1)
     else:
         sys.exit('STOP: no material plan (--plan plan.json, or "plan" in the brief); see material_zones.py')
+    # the chosen concept, for the zones' "pick" (colours read on it) and the eyes' crops
+    _cid = next((e['concept'] for e in reversed(st['log']) if 'concept' in e), None)
+    if _cid:
+        _p = json.load(open(plan))
+        _p['concept'] = os.path.join(work, 'concepts', f'{_cid}.png')
+        json.dump(_p, open(plan, 'w'), indent=1)
     glb = os.path.join(gdir, 'model.glb')
     tpy = os.path.join(os.path.expanduser(t['trellis']), '.venv', 'bin', 'python')
     blender(t, ['--python', os.path.join(HERE, 'blender_bake_surface.py'), '--', glb, zdir], os.path.join(mdir, 'bake.log'))
@@ -294,6 +303,28 @@ def stage_material(a, t):
         sys.exit('STOP: material zones failed:\n' + r.stderr[-800:])
     # real eyes ("eyes" in the plan, see blender_eyes.py): placed on the model, the concept's own eye under a cornea
     eplan = json.load(open(plan)).get('eyes')
+    if eplan and eplan.get('sharpen'):
+        # a sharp texture per eye (eye_sharpen.py: an edit of a crop of the concept's eye, its colours put back);
+        # "sharp_from": k reuses eye k's, mirrored (the far eye of a three-quarter concept is barely seen)
+        src = os.path.join(work, 'concepts', f"{next((e['concept'] for e in reversed(st['log']) if 'concept' in e), '')}.png")
+        with Heavy('eye edits', t):
+            for e in eplan['eyes']:
+                if e.get('sharp') or 'sharp_from' in e:
+                    continue
+                half = float(e.get('half', round(1.6 * max(float(e.get('rx', 10)), float(e.get('ry', e.get('rx', 10)))))))
+                r = subprocess.run([tpy, os.path.join(HERE, 'eye_sharpen.py'), src, os.path.join(mdir, 'eyes'),
+                                    '--centre', str(e['px'][0]), str(e['px'][1]), '--half', str(half),
+                                    '--describe', e.get('sharpen', eplan['sharpen']), '--flux', os.path.expanduser(t['flux']),
+                                    '--mlx-limit', str(t.get('mlx_limit_gb', 16)), '--min-free', str(t.get('min_free_gb', 6))],
+                                   capture_output=True, text=True)
+                line = next((l for l in r.stdout.splitlines() if l.startswith('SHARP')), None)
+                if r.returncode != 0 or not line:
+                    sys.exit('STOP: eye edit failed:\n' + (r.stdout + r.stderr)[-800:])
+                e['sharp'] = {'image': line.split(' ', 1)[1], 'centre': e['px'], 'half': half}
+        for e in eplan['eyes']:
+            if 'sharp_from' in e and not e.get('sharp'):
+                e['sharp'] = dict(eplan['eyes'][int(e['sharp_from'])]['sharp'], flip=True)
+        print(f"EYES SHARPENED: {sum(1 for e in eplan['eyes'] if e.get('sharp'))}", flush=True)
     if eplan and os.path.exists(os.path.join(zdir, 'camera.json')):
         ep = os.path.join(mdir, 'eyes-plan.json')
         json.dump(eplan, open(ep, 'w'), indent=1)
@@ -326,7 +357,20 @@ def stage_material(a, t):
     accent = json.load(open(plan)).get('accent')        # the rim light's colour (default warm orange)
     if accent:
         inner_args += ['--accent', ','.join(str(x) for x in accent)]
-    for v in ('three_quarter', 'front'):
+    # the light rig: the default one was set on a near-black glossy mask (a narrow high key, strips, a strong rim);
+    # a subject mostly of diffuse matter (skin, cloth, stone) gets a broad soft key instead (under the glossy rig, an
+    # old man's face in a hood read as grey metal). "rig": "soft" | "glossy" in the plan overrides it.
+    DIFFUSE = {'skin', 'cloth', 'leather'}     # (stone, wood, bone, moss: the glossy rig held on the bench)
+    _zs = json.load(open(os.path.join(zdir, 'zones.json')))['zones']
+    _diff = sum(float(z.get('share', 0)) for z in _zs if z.get('look') in DIFFUSE)
+    rig = json.load(open(plan)).get('rig') or ('soft' if _diff >= 0.5 else 'glossy')
+    print(f'RIG {rig} (diffuse looks on {_diff:.0%} of the texture)', flush=True)
+    if rig == 'soft':
+        inner_args += ['--rig', 'soft']
+    # the first view is the concept's own (camera.json, when the concept was projected): the first render compares
+    # with it at the same angle, and the exposure is matched there
+    views = ('concept', 'front') if os.path.exists(os.path.join(zdir, 'camera.json')) else ('three_quarter', 'front')
+    for v in views:
         out = os.path.join(mdir, f'hero-{v}.png')
         extra = ['--exposure', str(exp)] if exp is not None else (['--match', rgba] if os.path.exists(rgba) else [])
         o = blender_file(t, blend, ['--python', os.path.join(SCRIPTS, 'blender_hero_lookdev.py'), '--', '--out', out,
@@ -337,14 +381,15 @@ def stage_material(a, t):
             exp = float(next(l.split()[-1] for l in o.splitlines() if l.startswith('EXPOSURE')))
             print(f'EXPOSURE matched to the concept: {exp:+.2f} stops', flush=True)
         heroes.append(out)
-    heroes.reverse()
-    json.dump({'stops': exp, 'reflect_env': renv, 'inner': inner, 'accent': accent},
+    if views[0] == 'three_quarter':
+        heroes.reverse()
+    json.dump({'stops': exp, 'reflect_env': renv, 'inner': inner, 'accent': accent, 'rig': rig},
               open(os.path.join(zdir, 'exposure.json'), 'w'))
     board = os.path.join(work, 'first-render.png')
     side_by_side(t, ([cpath] if cpath else []) + heroes, board, 900)
     note(st, 'material', plan=plan, zones=zdir, heroes=heroes, exposure=exp, board=board)
     save_state(work, st)
-    print(f'FIRST RENDER: {board} (concept, hero front, hero three-quarters). Zones on the model: '
+    print(f'FIRST RENDER: {board} (concept, then the hero stills: {", ".join(views)}). Zones on the model: '
           f'{os.path.join(mdir, "zone-board.png")}. A material wrong: fix the plan (hint, look, where, paint) and rerun.')
 
 

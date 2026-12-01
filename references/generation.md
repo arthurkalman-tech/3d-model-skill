@@ -45,7 +45,7 @@ result stayed "simple" for the owner. Generation brings that density of decision
    and the subject is not cut by the frame, and its alpha lets the image-to-3D model skip its background-removal
    model (non-commercial licence, see below).
 4. **3D**: the RGBA image through the image-to-3D model. Measured at the safe settings: 2 to 4 minutes for a hard
-   object (six runs, 116 to 225 s); 16 to 23 minutes for a furry creature head, of which about 20 in the final UV
+   object (six runs, 116 to 225 s), 10 min 37 for a helmet with grilles, bolts and straps; 16 to 23 minutes for a furry creature head, of which about 20 in the final UV
    unwrap of the export, and one export failure in three runs. Say the expected duration before the run.
 5. **Check in clay** from three views (`blender_clay_views.py`), like any base: it must read without its texture.
 6. **Material and light**: rebuild the material from the generated albedo (`blender_hero_lookdev.py --remap 1`),
@@ -192,6 +192,10 @@ check a design, not to feed the 3D.
   `single isolated object, centered, three-quarter front view, plain pure black background, dramatic studio
   lighting, highly detailed sculpture, sharp focus, product render`.
 - Four directions, two seeds each, one contact sheet. Name the directions by what they are, not by number.
+- The image model does not count: "three glowing eyes" gave a raven with one. Unusual numbers of parts are drawn
+  later (an edit, or by hand), not asked of the concept.
+- A piece of the subject drawn detached (a salamander's tail tip floating beside it) is dropped by the cut
+  (`concept_alpha.py`: a piece under 5 % of the subject, more than 2 % of the image away from it).
 
 ```bash
 HF_HOME=flux/hf HF_HUB_OFFLINE=1 $G/system_guard.sh 6 a.log -- flux/.venv/bin/python $G/mlx_guard.py 16 \
@@ -215,10 +219,16 @@ The generated texture is a good map of where each material is, and a poor materi
 out as silver plastic, the bronze washed out. So the material is rebuilt, zone by zone, from a short material plan:
 
 1. **Write the plan** when the concept is chosen: 2 to 5 materials, each with a look from `scripts/generation/looks.json`
-   (obsidian, gold, bronze, bronze-patina, copper, silver, steel, chrome, porcelain, enamel, lacquer, marble, stone,
-   jade, skin, wet-skin, fur, moss, bone, wood, cloth, glass, emission, or `albedo` to keep the generated texture)
-   and its colour as it appears in the concept (`hint`, eyeballed). Rendered in the project so far: obsidian, gold,
-   porcelain, chrome, silver, bronze-patina, jade, fur, bone, moss, wood, emission; the others are starting values. A zone may override any number of its look (`rough`, `coat`, `emission`...).
+   (obsidian, obsidian-satin, gold, bronze, bronze-patina, copper, silver, steel, chrome, pearl-metal, nacre,
+   porcelain, ceramic-matte, enamel, lacquer, marble, stone, jade, skin, wet-skin, fur, moss, bone, wood, cloth, glass,
+   emission, brass, leather, or `albedo` to keep the generated texture), and where its colour is in the concept:
+   `"pick": [[x, y], ...]`, one to five pixels of the concept on its typical shade (not a highlight). The colour is
+   read there; a pick far from the others is flagged (`WARN pick`). Eyeballed `hint` values (sRGB 0-1) came out too
+   dark: a helmet's copper hint matched its leather in the texture, and the leather took the copper. Rendered in the
+   project so far: obsidian, gold, porcelain, chrome, silver, bronze-patina, jade, fur, bone, moss, wood, emission,
+   copper, brass, steel, skin, cloth, stone, wet-skin; the others are starting values. A zone may override any number
+   of its look (`rough`, `coat`, `emission`, `specular`...). Copper, brass and steel take their colour from the
+   projected concept (aged metals differ subject to subject; a constant copper came out as pale gold).
 2. **Find the zones** in the generated texture: `material_zones.py model.glb plan.json zones/`. It seeds a k-means
    with the hints and weighs hue over lightness (the texture carries baked light: a black glossy surface comes out
    in dark and light greys; with plain colour distances the light greys took the gold zone). The texture's metal map
@@ -242,7 +252,13 @@ out as silver plastic, the bronze washed out. So the material is rebuilt, zone b
 the concept's pixels into a 2048 texture on the faces the concept saw (`albedo-proj.png`); `first_render.py` does it
 by default, and every later step uses that texture. Sharper and truer than the generated 1024 texture: a marble
 bust's cracks, a fish's glowing dots, a dragon-turtle's scales. Not for openwork thinner than the alignment error
-(a lantern's lattice got streaks): `material --no-projection`.
+(a lantern's lattice got streaks): `material --no-projection`. A face is projected where the concept sees it, and
+the surface's own relief does not hide it: counted as occluders, the wrinkles of an old man's face left 78 % of
+its skin with the blurred generated texture, which read as grey metal (hits closer than 0.8 % of the size are
+ignored: 34 000 vertices projected instead of 10 800; at 2 %, a samurai's hair locks were ignored too and their black
+landed on his face). The search for the concept's camera covers the whole turn: a full-body
+animal comes out of image-to-3D side-on. The projection also writes `concept-xy.npy`: where each texel sits in the
+concept, for the zones' `concept_box`.
 
 **Real eyes.** An image-to-3D model leaves the eyes as a dull patch of its texture: no cornea, no catchlight; and the
 eyes are the focal point of a creature or a face. `"eyes"` in the plan (see `blender_eyes.py`) rebuilds each one as
@@ -254,7 +270,7 @@ the silhouettes matched poorly (0.81, 0.82). What held: `"detect": true` (the ir
 texture, near the camera's guess: a wolf) or `"tile"` on the zone board's front or side tile, read on a clay view
 (a dragon-turtle, a fish). Fur keeps away from the eyes. The concept's eyes are left out of the projection.
 
-Second round, after the owner's « c'est loin d'être parfait »:
+Second round, after the owner's "far from perfect":
 - **Sharp eyes**: the concept's eye is some 40 pixels wide, so its crop read blurred. An image edit of a crop of it
   (`mflux-generate-flux2-edit`, « the same image, sharper », with the species' eye described: a first wolf edit
   grew a white sclera, a fish's a brown iris) and the concept's own colours put back (the edit's detail on the
@@ -266,6 +282,17 @@ Second round, after the owner's « c'est loin d'être parfait »:
 - A dome placed from a tile is not foreshortened (dividing by the view angle made a fish's eye oval). Eyelids as
   geometry were tried (a broad textured ring, a thin dark rim): they read as crescents or not at all; off.
 - Fur grows up to the eye with short strands at its edge (kept away, it left a bald ring).
+
+On four more subjects (a salamander, a hooded old man, a helmet, an obsidian owl):
+- The sharp textures are made by the command: `"sharpen": "<the eye described>"` in the plan's `"eyes"`
+  (`eye_sharpen.py`, about 15 s per eye under both guards; `"sharp_from": 0` reuses eye 0's for a barely seen far eye).
+- An iris whose hue the body shares (a newt's amber eye among orange embers) grew into one group with the embers:
+  a dome as wide as the head. A group much larger than the concept's eye is recentred on an eye-sized patch near
+  the camera's guess.
+- One eye found of two: the other is its mirror across the head's own plane, found on the surface near the eyes
+  (a posed salamander mirrored across y near its head, not across x through its body's centre).
+- No eye found (an owl's gold eyes were not in its generated texture): the eyes are placed from the concept's
+  camera instead of being dropped (dropped, and left out of the projection, the owl had no eyes at all).
 
 What else a plan can carry, each tested on the bench of six first renders:
 
@@ -280,7 +307,20 @@ What else a plan can carry, each tested on the bench of six first renders:
   shadows, the faces turned towards that light are darkened and tinted by it, and a glowing core fills the inside.
 - **The rim's colour**: `"accent": [r, g, b]` (default warm orange; a cool one for a grey wolf).
 - **Zones that must stay in a region**: `"where"` (gold only on a crown: by colour alone it took the moss in the
-  cracks of a marble bust).
+  cracks of a marble bust). Read the region on the concept itself: `"where": {"concept_box": [x0, y0, x1, y1]}` (or
+  `"concept_boxes"`), in the concept's pixels, through the projection's map of where each texel sits in the concept
+  (`concept-xy.npy`); no board needed first. `"own": true` also keeps the other zones out of the box. Needed whenever
+  two materials share a hue: skin and copper (the copper took an old man's face), copper, steel and brass on a
+  helmet (all warm in the concept: by colour, the copper took the steel bands), leather straps and brass.
+- **A glow at the concept's own colour**: `"emission": "concept"` (with `pick`): the renderers do not scale emission
+  with the exposure and the Standard view clips above 1, so a hand-set strength of 6 turned orange embers white.
+- **The exposure on the focal material**: `"match_on": "<zone>"` at the plan's top level, when the focal material is
+  a minority of the picture (a face in a black hood: matched on the whole subject, the hood set the light).
+- **The light rig** follows the matter: subjects mostly of skin, cloth or leather (half of the texture or more) get
+  a broad soft key (`--rig soft`; stone, wood, bone and moss kept the default rig, which held on the bench); the default rig was set on a
+  black glossy mask (a narrow high key, strips, a strong rim) and turned an old man's face into grey metal.
+  `"rig": "soft" | "glossy"` in the plan overrides the choice. A matte cloth also needs `"specular": 0.1` (in the
+  `cloth` look): at 0.5 a black hood mirrored the softboxes as grey satin.
 - **Small saturated zones among pale ones** (cyan dots on teal-tinted nacre): `"fixed": true` and
   `"snap_chroma": 0.75`, or `"spots"` (by local contrast in the texture or in the cavity map) for studs and dots.
 - **Simple plans win on organic subjects**: a dragon-turtle read best with the projected texture as it is
@@ -319,7 +359,14 @@ another seed on the known export failure. The hero stills' exposure is matched t
 small previews, the subject's mean linear luminance inside its alpha against the concept's (the rig was calibrated
 on a near-black glossy mask: a bronze bell came out burnt at its default level, and no rule on the zones held for
 every subject). Measured on a ritual bell, end to end: concepts 21 s, image to 3D 3 min 39, material and stills about
-a minute; the engine still matched the hero still.
+a minute; the engine still matched the hero still. Image to 3D on four more subjects: a smooth salamander 1 min 54,
+a hooded bust 6 min, an owl 4 min, a helmet with grilles, bolts and straps 10 min 37 (the export's UV unwrap grows with
+fine detail, more than with the kind of subject).
+
+The first render's two stills are the concept's own view (`--view concept`, from `camera.json`), with the exposure
+matched there, and the canonical front. A full-body animal comes out of image-to-3D side-on (a salamander faced +X):
+its "front" is a profile, and only the concept's view compares with the concept. Both are framed on the subject's
+extent as the camera sees it, width included (framed on its height, a long salamander overflowed the picture).
 
 ## Life: moving parts without cutting, and a head that turns
 

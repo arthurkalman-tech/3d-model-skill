@@ -57,9 +57,19 @@ def cut(rgb, low, high, holes='none'):
         return alpha, info
     s2 = ndimage.sum(fg, lab2, range(1, n2 + 1))
     big = s2 >= 0.005 * s2.max()
+    # drop strays too: a small piece floating away from the subject (a salamander's tail tip drawn detached, 30 px
+    # off the body) would become a floating blob in 3D. Small: under 5 % of the largest piece; away: more than 2 % of
+    # the image's side from it (a lantern's chain links touch or nearly touch their lantern, and stay)
+    main_ = lab2 == 1 + int(np.argmax(s2))
+    dist = ndimage.distance_transform_edt(~main_)
+    strays = 0
+    for k in np.flatnonzero(big):
+        if s2[k] < 0.05 * s2.max() and dist[lab2 == k + 1].min() > 0.02 * max(m.shape):
+            big[k] = False
+            strays += 1
     keep = np.isin(lab2, 1 + np.flatnonzero(big))
     alpha[~ndimage.binary_dilation(keep, iterations=4)] = 0
-    info.update(components=int(big.sum()), specks_removed=int(n2 - big.sum()))
+    info.update(components=int(big.sum()), specks_removed=int(n2 - big.sum() - strays), strays_removed=strays)
     return alpha, info
 
 
@@ -114,7 +124,7 @@ def main():
         comp = (rgb * alpha[..., None] + grey * (1 - alpha[..., None])).astype(np.uint8)
         Image.fromarray(np.concatenate([np.asarray(left), comp], 1)).save(a.sheet)
     print(f'ALPHA subject {share:.1%} of the image, {info["components"]} piece(s), '
-          f'{info["specks_removed"]} speck(s) removed; interior pure-black pockets {info["pockets"]}, cut as holes {info["holes"]}')
+          f'{info["specks_removed"]} speck(s) and {info.get("strays_removed", 0)} stray piece(s) removed; interior pure-black pockets {info["pockets"]}, cut as holes {info["holes"]}')
     for f in fails:
         print('FAIL', f)
     sys.exit(2 if fails else 0)
