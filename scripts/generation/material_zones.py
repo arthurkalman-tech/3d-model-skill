@@ -49,6 +49,9 @@ plan.json:
   a minority of the picture (a face in a black hood came out dull, the hood's median having set the light).
 - `lightness_weight` (top level, default 0.35): how much lightness counts against hue and chroma.
 - `softness` (top level, default 2.5): how soft the masks' borders are (a higher value blends close zones).
+- `no_projection` (top level, boxes in the concept's pixels): parts left to the model's own texture by the projection
+  (`first_render.py material` passes them to `blender_concept_camera.py --exclude-boxes`): parts the image-to-3D
+  model rebuilt elsewhere than the concept. Here they are recoloured to the concept's colours, zone by zone.
 - `"fill": true`: holes inside the zone's patches join it (a glowing dot's white centre has no hue: by colour alone,
   the dots came out as hollow rings).
 
@@ -99,6 +102,44 @@ def srgb_to_lab(rgb):
     xyz = c @ m.T / np.array([0.95047, 1.0, 1.08883])
     f = np.where(xyz > 0.008856, np.cbrt(xyz), 7.787 * xyz + 16 / 116)
     return np.stack([116 * f[..., 1] - 16, 500 * (f[..., 0] - f[..., 1]), 200 * (f[..., 1] - f[..., 2])], -1)
+
+
+def lab_to_srgb(lab):
+    fy = (lab[..., 0] + 16) / 116
+    f = np.stack([fy + lab[..., 1] / 500, fy, fy - lab[..., 2] / 200], -1)
+    xyz = np.where(f > 0.206893, f ** 3, (f - 16 / 116) / 7.787) * np.array([0.95047, 1.0, 1.08883])
+    m = np.array([[3.2406, -1.5372, -0.4986], [-0.9689, 1.8758, 0.0415], [0.0557, -0.2040, 1.0570]])
+    c = np.clip(xyz @ m.T, 0, 1)
+    return np.where(c <= 0.0031308, c * 12.92, 1.055 * c ** (1 / 2.4) - 0.055)
+
+
+def recolour_unprojected(out, proj, gen_albedo, ids, zones, w, h):
+    """The parts left to the model's own texture (the plan's `no_projection`, a diving helmet's portholes rebuilt
+    elsewhere than the concept's) put in the concept's colours, zone by zone: the mapping from the generated texture
+    to the projected one (a shift of the Lab median) is learnt on the texels the concept saw, and applied where it did not.
+    Unrecoloured, the model's pale orange copper sat in a band across the concept's deep copper. Reads the
+    projection as written (`albedo-proj-raw.png`, kept on the first run) and rewrites `albedo-proj.png`."""
+    raw = os.path.join(out, 'albedo-proj-raw.png')
+    if not os.path.exists(raw):
+        Image.open(proj).save(raw)
+    A = np.asarray(Image.open(raw).convert('RGB').resize((w, h), Image.BILINEAR), np.float32) / 255
+    G = np.asarray(gen_albedo.convert('RGB').resize((w, h), Image.BILINEAR), np.float32) / 255
+    XY = np.load(os.path.join(out, 'concept-xy.npy'))
+    Wt = XY[(np.arange(h) * XY.shape[0] // h)[:, None], (np.arange(w) * XY.shape[1] // w)[None, :], 2]
+    la, lg = srgb_to_lab(A), srgb_to_lab(G)
+    res = la.copy()
+    for k, z in enumerate(zones):
+        zk = ids == k
+        seen, un = zk & (Wt > 0.8), zk & (Wt < 0.99) & (A.max(-1) > 0)
+        if seen.sum() < 500 or not un.any():
+            continue
+        # (a shift of the mean only: with the spread matched too, a helmet's copper went from 0.49 to 0.13, its seen
+        # copper being a smooth dome in the generated texture, the porthole band's shade then doubled)
+        t = lg[un] - np.median(lg[seen], 0) + np.median(la[seen], 0)
+        res[un] = la[un] + (1 - Wt[un])[:, None] * (t - lg[un])     # (the generated share replaced by its recolour)
+        print(f'RECOLOURED {z["name"]}: {un.mean():.1%} of the texture, from the {seen.sum()} texels the concept saw',
+              flush=True)
+    Image.fromarray((lab_to_srgb(res) * 255 + 0.5).astype(np.uint8)).save(proj)
 
 
 def main():
@@ -300,6 +341,8 @@ def main():
                 P[filled] = 0
                 P[filled, k] = 1
     ids = P.argmax(-1)
+    if plan.get('no_projection') and gen_albedo is not None and os.path.exists(os.path.join(out, 'concept-xy.npy')):
+        recolour_unprojected(out, proj, gen_albedo, ids, zones, w, h)
     idimg = np.zeros((h, w, 3), np.uint8)
     report = []
     for k, z in enumerate(zones):

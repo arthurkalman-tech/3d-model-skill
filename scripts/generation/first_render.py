@@ -294,9 +294,14 @@ def stage_material(a, t):
             ep0 = os.path.join(mdir, 'eyes-plan.json')
             json.dump(json.load(open(plan))['eyes'], open(ep0, 'w'), indent=1)
             extra = ['--exclude-eyes', ep0]
+        if json.load(open(plan)).get('no_projection'):
+            # parts the model rebuilt elsewhere than the concept (portholes doubled when projected): its own texture
+            nb = os.path.join(mdir, 'no-projection.json')
+            json.dump(json.load(open(plan))['no_projection'], open(nb, 'w'))
+            extra += ['--exclude-boxes', nb]
         o = blender(t, ['--python', os.path.join(HERE, 'blender_concept_camera.py'), '--', glb, rgba, zdir, '--project', '2048']
                     + extra, os.path.join(mdir, 'projection.log'))
-        print(next((l for l in o.splitlines() if l.startswith('CAMERA')), 'CAMERA ?'), flush=True)
+        print('\n'.join(l for l in o.splitlines() if l.startswith(('CAMERA', 'TEXTURE', 'WARP'))) or 'CAMERA ?', flush=True)
     r = subprocess.run([tpy, os.path.join(HERE, 'material_zones.py'), glb, plan, zdir], capture_output=True, text=True)
     print(r.stdout.strip())
     if r.returncode != 0:

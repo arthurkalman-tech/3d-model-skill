@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- The concept's camera refined on the model's own texture, edge for edge, after the silhouette fit: a hooded old
+  man fitted at IoU 0.964 was 8 degrees off in pitch, his concept's eyes on his eyelids and the eye domes on his
+  brows. The camera moves only for a clear peak (`TEXTURE agreement` in the log); on the nine other subjects it did
+  not move. `--no-refine` keeps the silhouette's camera.
+- The concept warped onto the model along its rows and columns before it is projected (dynamic time warping of edge
+  profiles, monotonic, within 8 % of the image), kept only where it measurably helps: a diving helmet's taller dome
+  put its band 50 pixels and its portholes 25 lower than the concept's, and the projection painted them doubled and
+  out of line. The eyes follow the warp. `--no-warp` turns it off.
+- `"no_projection"` in the material plan: concept boxes left to the model's own texture, recoloured zone by zone to
+  the concept's colours, for what the warp leaves doubled. A dense 2D alignment field was tried and dropped: on soft
+  generated textures it was noise.
+
 ## 0.5.0 - 2026-12-01
 
 - Four more first renders (a salamander, a hooded old man, a diving helmet, an obsidian owl), chosen for the paths

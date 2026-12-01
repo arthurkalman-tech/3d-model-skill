@@ -260,6 +260,29 @@ landed on his face). The search for the concept's camera covers the whole turn: 
 animal comes out of image-to-3D side-on. The projection also writes `concept-xy.npy`: where each texel sits in the
 concept, for the zones' `concept_box`.
 
+A silhouette can hold still while the camera turns. A hooded old man's outline fitted at IoU 0.964 with the camera
+8 degrees too high: his concept's eyes landed on the model's eyelids, his mouth on his chin, and the eye domes sat
+on his brows. The camera is now refined on the model's own texture, compared edge for edge with the concept over
+14 degrees around the silhouette's camera, and moves only for a clear peak (`TEXTURE agreement` in the log: 0.03 to
+0.16 for that face; near 0 on the nine other subjects, whose generated textures are too soft to share the concept's
+edges, and whose cameras did not move).
+
+The image-to-3D model can also rebuild a part at another place or size than the concept: a diving helmet's dome came
+out taller, its band 50 pixels lower and its portholes 25 lower and spaced otherwise. Projected as is, the concept's
+band and brass rings were painted beside the model's in relief: the band doubled, the portholes doubled and out of
+line. No camera fixes that. The concept is now warped onto the model along its rows and its columns (edges matched
+by dynamic time warping, monotonic, within 8 % of the image: it slides, it cannot tear or smear; `WARP` in the log,
+kept in `camera.json`, followed by the eyes), and only where it measurably helps on a texture that shares the
+concept's edges at all (agreement 0.06 or more after it). Kept on the helmet (up to 60 pixels), the old man (16)
+and the samurai (25, no visible change); not on the seven others, whose soft textures make the profiles noise (on a
+marble bust it made things worse). A dense 2D alignment field was tried first and dropped: on those soft textures
+it was noise, and gating the projection on it would have cut half the bench.
+
+For what the warp leaves doubled, list the part in the plan, as boxes read on the concept: `"no_projection":
+[[x0, y0, x1, y1], ...]`. It keeps the model's own texture, which matches its relief, recoloured zone by zone to the
+concept's colours (a shift learnt on the texels the concept saw). Check every part that repeats or lines up
+(portholes, eyes, bands, buttons, rivets, teeth) at 100 % in the first render: a doubled outline is this case.
+
 **Real eyes.** An image-to-3D model leaves the eyes as a dull patch of its texture: no cornea, no catchlight; and the
 eyes are the focal point of a creature or a face. `"eyes"` in the plan (see `blender_eyes.py`) rebuilds each one as
 a dome: the concept's own eye (iris, pupil, eyelid) cropped as its texture, a clear coat of roughness 0.02 for the

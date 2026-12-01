@@ -229,8 +229,18 @@ def tile_hit(e):
     return None if hit is None else list(hit)
 
 
+def unwarp(cx, cy):
+    """Concept pixels -> where that point sits on the model's view: the inverse of the projection's row and column
+    warp (camera.json "warp", blender_concept_camera.py), so that an eye read on the concept lands on the model's own
+    eye socket when the model rebuilt the face a few pixels lower."""
+    w_ = cam_info.get('warp')
+    if not w_:
+        return cx, cy
+    return float(np.interp(cx, w_['cols'], w_['model_cols'])), float(np.interp(cy, w_['rows'], w_['model_rows']))
+
+
 def cast(e):
-    cx, cy = e['px']
+    cx, cy = unwarp(*e['px'])
     px320 = omx + (cx - ocx) * sm / sconc
     py320 = omy + (cy - ocy) * sm / sconc
     q = Vector(((px320 / 320 - 0.5) * osc, (0.5 - py320 / 320) * osc, 0))
@@ -406,8 +416,9 @@ for e in ([] if found else plan['eyes']):
             origin = Vector((C.x + (tu - 0.5) * SB, C.y - 4 * R, C.z + (0.5 - tv) * SB))
             ray = Vector((0, 1, 0))
     else:
-        px320 = omx + (cx - ocx) * sm / sconc
-        py320 = omy + (cy - ocy) * sm / sconc
+        ux, uy = unwarp(cx, cy)
+        px320 = omx + (ux - ocx) * sm / sconc
+        py320 = omy + (uy - ocy) * sm / sconc
         q = Vector(((px320 / 320 - 0.5) * osc, (0.5 - py320 / 320) * osc, 0))
         origin = cam.matrix_world @ q
         ray = view
