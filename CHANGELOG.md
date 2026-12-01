@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 - 2026-12-01
 
 - Four more first renders (a salamander, a hooded old man, a diving helmet, an obsidian owl), chosen for the paths
   the bench never took, and what they showed fixed in the code:
